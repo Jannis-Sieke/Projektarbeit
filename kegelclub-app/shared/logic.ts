@@ -228,3 +228,9 @@ export function specials(members: Member[], fines: Entry[]): Bar[] {
   }
   return [...count].map(([id, value]) => ({ id, value, name: members.find((m) => m.id === id)?.name ?? "" })).sort(desc);
 }
+
+/** Name aus einem PayPal.Me-Link oder direkt eingegeben. null, wenn es keiner ist. */
+export const paypalName = (text: string) =>
+  /^(?:(?:https?:\/\/)?(?:www\.)?(?:paypal\.me\/|paypal\.com\/paypalme\/))?@?([a-z0-9]{1,20})\/?$/i.exec(text.trim())?.[1] ?? null;
+/** Öffnet PayPal mit eingetragenem Empfänger und Betrag. */
+export const paypalLink = (name: string, cents: number) => `https://paypal.me/${name}/${(cents / 100).toFixed(2)}EUR`;

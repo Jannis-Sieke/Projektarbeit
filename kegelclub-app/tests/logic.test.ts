@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { evening, attendance, balances, birthdays, byMonth, cash, cashHistory, fineEntries, parseEuro, priciest, ranking, settle, slipColumns, slipRows, specials } from "../shared/logic.ts";
+import { evening, paypalLink, paypalName, attendance, balances, birthdays, byMonth, cash, cashHistory, fineEntries, parseEuro, priciest, ranking, settle, slipColumns, slipRows, specials } from "../shared/logic.ts";
 import type { ClubEvent, Entry, Member, Penalty } from "../shared/types.ts";
 
 const e = (kind: Entry["kind"], member_id: string | null, cents: number, x: Partial<Entry> = {}): Entry =>
@@ -87,4 +87,10 @@ test("Gesamtstrafe je Abend zählt die einzelnen Strafen zusammen", () => {
     { id: "a", count: 5, total: 700, items: [{ label: "Kranz", qty: 1, cents: 500 }, { label: "Pudel", qty: 4, cents: 200 }] },
     { id: "b", count: 1, total: 50, items: [{ label: "Pudel", qty: 1, cents: 50 }] },
   ]);
+});
+
+test("PayPal-Link: nur echte Namen, Betrag mit Punkt und zwei Stellen", () => {
+  expect(["paypal.me/KegelClub", "https://www.paypal.me/KegelClub/", "https://www.paypal.com/paypalme/KegelClub", " KegelClub "].map(paypalName)).toEqual(Array(4).fill("KegelClub"));
+  expect(["", "a@b.de", "https://boese.example/KegelClub", "paypal.me/x/50", "paypal.me/x?y=1", "https://paypal.me.boese.example/x"].map(paypalName)).toEqual(Array(6).fill(null));
+  expect([paypalLink("KegelClub", 1250), paypalLink("KegelClub", 5)]).toEqual(["https://paypal.me/KegelClub/12.50EUR", "https://paypal.me/KegelClub/0.05EUR"]);
 });

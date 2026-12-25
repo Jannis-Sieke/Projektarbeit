@@ -1,5 +1,6 @@
 import { useState } from "react";
 import type { Role, Status } from "../shared/types.ts";
+import { paypalName } from "../shared/logic.ts";
 import { call } from "./api.ts";
 import { Badge, Badges, Choice, Dialog, Field, Form, useClub } from "./ui.tsx";
 
@@ -121,10 +122,23 @@ export function DevSheet({ onClose }: { onClose: () => void }) {
         <button type="button" className="wide" onClick={() => setEdit("")}>Neuer Status</button>
       </>)}
       {part === "system" && <>
+        <h3>PayPal</h3><PayPal />
         <h3>Clubdaten importieren</h3><Import />
         <h3>Passwort ändern</h3><NewPassword label="Passwort ändern" onDone={reload} />
         <button type="button" className="wide" onClick={async () => { await save("POST", "devclose", {}, "Entwicklerbereich gesperrt"); }}>Jetzt sperren</button>
       </>}
     </Dialog>
+  );
+}
+
+function PayPal() {
+  const { s, save } = useClub();
+  const [link, setLink] = useState(s.club.paypal && `paypal.me/${s.club.paypal}`);
+  const name = link.trim() ? paypalName(link) : "";
+  return (
+    <Form label="PayPal speichern" disabled={name === null || name === s.club.paypal} onSubmit={() => save("PUT", "paypal", { paypal: name ?? "" }, name ? "PayPal gespeichert" : "PayPal entfernt")}>
+      <Field label="PayPal.Me-Link der Clubkasse" hint={name === null ? "Bitte so eingeben: paypal.me/EuerName" : "Dorthin zahlen alle. Nur du kannst ihn ändern. Leer lassen, um PayPal auszublenden."}>
+        <input id="dev-paypal" autoCapitalize="none" autoCorrect="off" spellCheck={false} maxLength={200} value={link} onChange={(e) => setLink(e.target.value)} placeholder="paypal.me/EuerName" /></Field>
+    </Form>
   );
 }

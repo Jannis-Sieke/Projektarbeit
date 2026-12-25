@@ -1,6 +1,7 @@
 import { useState } from "react";
-import { balances, euro, evening, parseEuro, pastEvenings } from "../shared/logic.ts";
+import { balances, euro, evening, parseEuro, pastEvenings, paypalLink } from "../shared/logic.ts";
 import type { Payment } from "../shared/types.ts";
+import { isDemo } from "./api.ts";
 import { Avatar } from "./live.tsx";
 import { Dialog, Field, Form, dayShort, plain, useClub } from "./ui.tsx";
 
@@ -20,7 +21,7 @@ export function MyPayment() {
       </> : <>
         {refused && <p className="warn">Deine Meldung über {euro(refused.cents)} wurde nicht bestätigt{refused.reason ? `: ${refused.reason}` : "."}</p>}
         <p>Du hast noch <b>{euro(owed)}</b> offen.</p>
-        <p className="actions"><button type="button" onClick={() => open({ type: "pay" })}>Ich habe bezahlt</button></p>
+        <p className="actions"><button type="button" onClick={() => open({ type: "pay" })}>{s.club.paypal ? "Bezahlen oder melden" : "Ich habe bezahlt"}</button></p>
       </>}
     </section>
   );
@@ -32,12 +33,21 @@ export function PaySheet({ onClose }: { onClose: () => void }) {
   const [id] = useState(() => crypto.randomUUID());
   const [amount, setAmount] = useState(owed ? plain(owed) : "");
   const [note, setNote] = useState("");
-  const cents = parseEuro(amount);
+  const [went, setWent] = useState(false);
+  const cents = parseEuro(amount), paypal = s.club.paypal;
+  const toPayPal = () => { setWent(true); setNote("PayPal"); };
   return (
-    <Dialog title="Zahlung melden" onClose={onClose}>
+    <Dialog title={paypal ? "Bezahlen" : "Zahlung melden"} onClose={onClose}>
       <p>Der Kassenwart prüft, ob das Geld angekommen ist. Erst danach zählt es als bezahlt.</p>
       <Form label={cents ? `${euro(cents)} melden` : "Melden"} disabled={!cents} onSubmit={async () => { if (await save("POST", "payments", { id, cents, note }, "Zahlung gemeldet")) onClose(); }}>
-        <Field label="Betrag in Euro" hint={amount && cents === null ? "Bitte so eingeben: 12,50" : `Offen sind ${euro(owed)}.`}><input id="pay-amount" inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value)} placeholder="0,00" /></Field>
+        <Field label="Betrag in Euro" hint={amount && cents === null ? "Bitte so eingeben: 12,50" : `Offen sind ${euro(owed)}. Du kannst auch nur einen Teil bezahlen.`}><input id="pay-amount" inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value)} placeholder="0,00" /></Field>
+        {paypal && <div className="paypal">
+          <p><b>1.</b> Geld senden</p>
+          {!cents || isDemo ? <button type="button" disabled={!cents} onClick={toPayPal}>Mit PayPal bezahlen</button>
+            : <a className="button" href={paypalLink(paypal, cents)} target="_blank" rel="noopener noreferrer" onClick={toPayPal}>Mit PayPal bezahlen</a>}
+          <p className="hint" role="status">{went && isDemo ? "In der fertigen App öffnet sich jetzt PayPal mit diesem Betrag." : `PayPal öffnet sich mit dem Empfänger ${paypal}. Bar bezahlt? Dann weiter bei 2.`}</p>
+          <p><b>2.</b> {went ? "Geld gesendet? Dann melde es jetzt." : "Zahlung melden"}</p>
+        </div>}
         <Field label="Wie hast du bezahlt?" hint="Freiwillig, hilft beim Prüfen."><input id="pay-note" maxLength={80} value={note} onChange={(e) => setNote(e.target.value)} placeholder="Zum Beispiel bar am Kegelabend" /></Field>
       </Form>
     </Dialog>

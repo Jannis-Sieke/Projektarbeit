@@ -1,5 +1,5 @@
 import type { D1Database } from "@cloudflare/workers-types";
-import { canWrite, rightsByName, today } from "../shared/logic.ts";
+import { canWrite, paypalName, rightsByName, today } from "../shared/logic.ts";
 import type { Entry, Member, Role } from "../shared/types.ts";
 
 export interface Env { DB: D1Database; SETUP_KEY?: string }
@@ -181,7 +181,7 @@ async function handle(req: Request, env: Env): Promise<Response> {
 
     case "GET state": {
       const r = await db.batch<any>([
-        db.prepare("SELECT name, dues_cents, owner_id, info, join_hash IS NOT NULL AS \"join\", dev_hash IS NOT NULL AS has_dev FROM club"),
+        db.prepare("SELECT name, dues_cents, owner_id, info, paypal, join_hash IS NOT NULL AS \"join\", dev_hash IS NOT NULL AS has_dev FROM club"),
         db.prepare("SELECT id, name, real_name, role, active, joined, slip, birthday, email, photo, claimed, (SELECT json_group_array(status_id) FROM member_statuses WHERE member_id = members.id) AS status_ids FROM members ORDER BY name COLLATE NOCASE"),
         db.prepare("SELECT * FROM penalties ORDER BY rowid"),
         db.prepare("SELECT * FROM events ORDER BY starts_at"),
@@ -351,6 +351,14 @@ async function handle(req: Request, env: Env): Promise<Response> {
       return json({ ok: true });
 
     // --- Entwicklerbereich ---
+    // Wer den Empfänger ändert, lenkt das Geld um. Deshalb darf das nur der Besitzer.
+    case "PUT paypal": {
+      dev();
+      const text = str(b, "paypal", 200, true), name = text ? paypalName(text) : "";
+      if (name === null) throw new Fail(400, "Das ist kein PayPal.Me-Link.");
+      await db.prepare("UPDATE club SET paypal = ? WHERE id = 1").bind(name).run();
+      return json({ ok: true });
+    }
     // Das Gerät leitet aus dem Passwort per PBKDF2 einen Schlüssel ab und schickt nur diesen.
     // Hier liegt davon nur ein Hash. So bleibt die Rechenzeit im Gratistarif klein.
     case "POST devsalt": {

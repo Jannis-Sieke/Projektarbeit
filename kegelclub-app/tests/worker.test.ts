@@ -11,7 +11,7 @@ beforeAll(async () => {
   const proxy = await getPlatformProxy<Env>({ persist: false });
   env = { DB: proxy.env.DB, SETUP_KEY: "geheim" };
   dispose = proxy.dispose;
-  const sql = ["0001_start", "0002_entwickler_status", "0003_buergerlicher_name", "0004_mehrere_status", "0005_strafenzettel", "0006_geburtstag_email", "0007_profile", "0008_strafen_nach_status", "0009_kassenwart"].map((f) => readFileSync(`migrations/${f}.sql`, "utf8")).join("\n").replace(/^\s*--.*$/gm, "");
+  const sql = ["0001_start", "0002_entwickler_status", "0003_buergerlicher_name", "0004_mehrere_status", "0005_strafenzettel", "0006_geburtstag_email", "0007_profile", "0008_strafen_nach_status", "0009_kassenwart", "0010_paypal"].map((f) => readFileSync(`migrations/${f}.sql`, "utf8")).join("\n").replace(/^\s*--.*$/gm, "");
   await env.DB.batch(sql.split(";").filter((s) => s.trim()).map((s) => env.DB.prepare(s)));
 });
 afterAll(() => dispose());
@@ -252,6 +252,18 @@ test("Strafen trägt nur ein, wer den passenden Status hat, und den vergibt nur 
   // Ohne den Status ist das Recht sofort weg.
   await call(admin, "PUT", "roles/frida", { role: "mitglied", status_ids: [] });
   expect(await post(frida, fine("s1"))).toBe(403);
+});
+
+test("Den PayPal-Empfänger ändert nur der Besitzer bei offenem Entwicklerbereich", async () => {
+  const put = async (c: string, paypal: string) => (await call(c, "PUT", "paypal", { paypal })).status;
+  expect((await state(bernd)).club.paypal).toBe("");
+  await env.DB.exec("UPDATE members SET role = 'admin' WHERE id = 'kasse'");
+  expect([await put(bernd, "Fremd"), await put(writer, "Fremd"), await put(admin, "https://boese.example/x"), await put(admin, "https://paypal.me/KegelClub1")]).toEqual([403, 403, 400, 200]);
+  await call(admin, "POST", "devclose", {});
+  expect(await put(admin, "Fremd")).toBe(403);
+  await call(admin, "PUT", "club", { name: "Test", dues_cents: 1000, info: "", paypal: "Fremd" });
+  expect((await state(bernd)).club.paypal).toBe("KegelClub1");
+  await call(admin, "POST", "devopen", { key: "a".repeat(64) });
 });
 
 test("Zahlung: Mitglied meldet, Kassenwart bestätigt genau einmal oder lehnt ab", async () => {

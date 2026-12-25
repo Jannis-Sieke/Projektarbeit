@@ -363,3 +363,4 @@ main[data-dir="swipe"] :not(.bubbles i, .pins *) { animation: none !important }
 .checks { display: grid; gap: 12px } .check { display: grid; gap: 10px; padding: 14px; border: 1px solid var(--line); border-radius: 12px; background: var(--soft) }
 .check .with { display: flex; align-items: center; gap: 12px } .check .with > span:not(.avatar) { flex: 1; display: grid } .check strong { font-size: 20px }
 .grid > .todo { border-color: var(--accent) }
+.paypal { display: grid; gap: 10px } .paypal button, .paypal .button { width: 100%; justify-content: center; background: var(--soft); border-color: var(--accent); color: var(--ink); text-decoration: none }
