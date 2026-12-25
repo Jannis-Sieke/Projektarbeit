@@ -7,6 +7,7 @@
 const API = "https://personal.connectapi.garmin.com";
 const TOKEN_PATH = "/personalapitoken-service/personal-api/personal-api-key/token";
 const SUMMARY_PATH = "/usersummary-service/usersummary/daily";
+const SUMMARY_V2_PATH = "/usersummary-service/v2/dailysummaries"; // Ausweichweg
 
 const KEY_API = "garminWidget.apiKey";
 const KEY_TOKEN = "garminWidget.token";
@@ -68,6 +69,18 @@ async function send(method, path, authorization, accept) {
   return { status: req.response.statusCode, body: body || "" };
 }
 
+function wait(ms) {
+  return new Promise((resolve) => Timer.schedule(ms, false, resolve));
+}
+
+// Serverfehler (500 bis 599, z. B. 504) sind meist kurzzeitig: einmal wiederholen
+async function sendWithRetry(...args) {
+  const res = await send(...args);
+  if (res.status < 500) return res;
+  await wait(1500);
+  return send(...args);
+}
+
 async function getToken(forceNew) {
   if (!forceNew) {
     const saved = JSON.parse(readKeychain(KEY_TOKEN) || "null");
@@ -76,33 +89,66 @@ async function getToken(forceNew) {
   const apiKey = readKeychain(KEY_API);
   if (!apiKey) throw new GarminError("Bitte Skript in Scriptable öffnen");
 
-  const res = await send("POST", TOKEN_PATH, `ApiKey ${apiKey}`, "*/*");
+  const res = await sendWithRetry("POST", TOKEN_PATH, `ApiKey ${apiKey}`, "*/*");
   if (res.status === 401 || res.status === 403) {
     throw new GarminError("Schlüssel ungültig oder abgelaufen", res.status);
   }
   const value = res.body.trim();
   if (res.status < 200 || res.status > 299 || !value) {
-    throw new GarminError(`Garmin-Anmeldung: Fehler ${res.status}`, res.status);
+    throw new GarminError(
+      res.status >= 500
+        ? `Garmin-Anmeldung gestört (${res.status})`
+        : `Garmin-Anmeldung: Fehler ${res.status}`,
+      res.status
+    );
   }
   Keychain.set(KEY_TOKEN, JSON.stringify({ value, issuedAt: Date.now() }));
   return value;
 }
 
-async function fetchSummary(date) {
-  const path = `${SUMMARY_PATH}?calendarDate=${date}`;
-  let res = await send("GET", path, `Bearer ${await getToken(false)}`, "application/json");
+async function getJSON(path) {
+  let res = await sendWithRetry("GET", path, `Bearer ${await getToken(false)}`, "application/json");
   if (res.status === 401) {
     // Token wurde vorzeitig ungültig: genau einmal erneuern
     res = await send("GET", path, `Bearer ${await getToken(true)}`, "application/json");
   }
   if (res.status < 200 || res.status > 299) {
-    throw new GarminError(`Garmin: Fehler ${res.status}`, res.status);
+    throw new GarminError(
+      res.status >= 500 ? `Garmin-Server gestört (${res.status})` : `Garmin: Fehler ${res.status}`,
+      res.status
+    );
   }
   if (!res.body.trim()) return {};
   try {
     return JSON.parse(res.body) || {};
   } catch (e) {
     throw new GarminError("Unerwartete Antwort von Garmin");
+  }
+}
+
+// Zweite Garmin-Abfrage mit denselben Werten, aber ohne aktive Zeit
+async function fetchSummaryV2(date) {
+  const list = (await getJSON(`${SUMMARY_V2_PATH}?startDate=${date}&endDate=${date}`)).data || [];
+  const day = list.find((d) => d.calendarDate === date) || {};
+  const steps = (day.movement || {}).steps || {};
+  const intensity = day.intensityMinutes || {};
+  return {
+    totalSteps: steps.value,
+    dailyStepGoal: steps.goal,
+    totalKilocalories: (day.calories || {}).burnedTotal,
+    moderateIntensityMinutes: intensity.moderate,
+    vigorousIntensityMinutes: intensity.vigorous,
+    wellnessEndTimeLocal: (day.wellnessChronology || {}).endTimestampLocal,
+  };
+}
+
+async function fetchSummary(date) {
+  await getToken(false); // Anmeldefehler sofort melden, dort hilft kein Ausweichen
+  try {
+    return await getJSON(`${SUMMARY_PATH}?calendarDate=${date}`);
+  } catch (e) {
+    if (!(e.status >= 500)) throw e;
+    return fetchSummaryV2(date);
   }
 }
 

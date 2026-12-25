@@ -33,4 +33,6 @@ aber nicht dasselbe wie der Stehen-Ring der Apple Watch.
 
 - Neue Werte erscheinen erst, wenn die Uhr mit Garmin Connect synchronisiert hat.
 - Das Skript bittet iOS alle 20 Minuten um eine Aktualisierung. iOS entscheidet selbst.
+- "Gestört (504)" heißt: Garmins Server hat nicht rechtzeitig geantwortet. Das Skript versucht es
+  selbst erneut und weicht notfalls auf eine zweite Abfrage aus. Dann fehlt nur die aktive Zeit ("–").
 - Der API-Schlüssel läuft nach der bei Garmin gewählten Frist ab. Dann einen neuen eintragen.
