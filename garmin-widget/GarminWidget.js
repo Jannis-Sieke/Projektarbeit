@@ -17,11 +17,11 @@ const REFRESH_MINUTES = 20; // Wunsch an iOS, keine Garantie
 const DEFAULT_STEP_GOAL = 10000; // nur falls Garmin kein Ziel liefert
 
 const COLOR = {
-  bgTop: new Color("#14213A"),
-  bgBottom: new Color("#0B1220"),
+  bgTop: new Color("#1F1F1F"),
+  bgBottom: new Color("#0C0C0C"),
   text: new Color("#FFFFFF"),
-  muted: new Color("#A9B6CC"),
-  track: new Color("#2A3956"),
+  muted: new Color("#A1A1A6"),
+  track: new Color("#3A3A3C"),
   steps: new Color("#3DD6C3"),
   calories: new Color("#FF9F5A"),
   minutes: new Color("#FF7A95"),
