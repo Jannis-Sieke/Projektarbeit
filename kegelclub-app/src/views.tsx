@@ -1,10 +1,47 @@
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { attendance, balances, byMonth, byPenalty, cash, cashHistory, euro, pastEvenings, penaltiesIn, priciest, ranking, specials, today, years } from "../shared/logic.ts";
-import type { ClubEvent, Entry, EntryKind, RsvpStatus } from "../shared/types.ts";
+import type { ClubEvent, Entry, EntryKind, RsvpStatus, State } from "../shared/types.ts";
 import { call, isDemo } from "./api.ts";
 import { EntryList } from "./sheets.tsx";
 import { Columns, Heat, Line } from "./charts.tsx";
-import { Badges, Bars, Choice, EditButton, Logo, Top, dayLong, dayParts, dayShort, useClub } from "./ui.tsx";
+import { Badges, Bars, Choice, EditButton, Icon, Logo, Top, dayLong, dayParts, dayShort, useClub } from "./ui.tsx";
+
+const icons = {
+  list: "M9 6h11M9 12h11M9 18h11M4 6h.01M4 12h.01M4 18h.01", wallet: "M4 7h16v12H4ZM4 7l11-3v3M16 13h.01", line: "M4 4v16h16M7 15l4-5 3 3 5-7",
+  book: "M12 6c-2-1.500-5-2-8-1.500v14c3-.5 6 0 8 1.500 2-1.500 5-2 8-1.500v-14c-3-.5-6 0-8 1.500ZM12 6v14", next: "M4 6h16v14H4ZM4 10h16M8 3v4M16 3v4M10 13l3 2-3 2",
+  past: "M4 12a8 8 0 1 0 2.500-5.800M4 4v4h4M12 8v4l3 2", cup: "M7 4h10v5a5 5 0 0 1-10 0ZM7 6H4c0 3 1 4 3 4M17 6h3c0 3-1 4-3 4M12 14v3M8 20h8M9 20c0-2 1-3 3-3s3 1 3 3",
+  rank: "M4 20v-7h5v7M9 20V5h6v15M15 20v-9h5v9M3 20h18", columns: "M5 20v-7M12 20V4M19 20v-11", coins: "M12 4c4 0 7 1.300 7 3s-3 3-7 3-7-1.300-7-3 3-3 7-3ZM5 7v5c0 1.700 3 3 7 3s7-1.300 7-3V7M5 12v5c0 1.700 3 3 7 3s7-1.300 7-3v-5",
+  grid: "M4 4h16v16H4ZM4 9.300h16M4 14.700h16M9.300 4v16M14.700 4v16", star: "M12 4l2.500 5 5.500.8-4 3.900 1 5.500-5-2.600-5 2.600 1-5.500-4-3.900 5.500-.8Z",
+  check: "M9 11a3 3 0 1 0 0-6 3 3 0 0 0 0 6ZM3 20c0-4 2-6 6-6 1.500 0 2.800.3 3.800.9M14 18l2 2 5-5", people: "M9 11a3 3 0 1 0 0-6 3 3 0 0 0 0 6ZM3 20c0-4 2-6 6-6s6 2 6 6M16 5a3 3 0 0 1 0 6M18 14c2 .7 3 2.700 3 6",
+  rules: "M6 3h9l4 4v14H6ZM15 3v4h4M9 12h7M9 16h7", edit: "M4 20l1-4L16 5l3 3L8 19zM14 7l3 3", lock: "M6 11h12v9H6ZM8 11V8a4 4 0 0 1 8 0v3",
+};
+
+/** Kachel: öffnet eine Unterseite (href) oder einen Dialog (onOpen). */
+interface Tile { name: string; icon: keyof typeof icons; note?: string; href?: string; onOpen?: () => void }
+function Tiles({ tiles }: { tiles: Tile[] }) {
+  return (
+    <div className="tiles">{tiles.map(({ name, icon, note, href, onOpen }) => {
+      const inner = <><Icon d={icons[icon]} /><b>{name}</b>{note && <small>{note}</small>}</>;
+      return href ? <a key={name} href={`#${href}`}>{inner}</a> : <button type="button" key={name} onClick={onOpen}>{inner}</button>;
+    })}</div>
+  );
+}
+
+/** Bereich mit Übersicht (children und Kacheln) und je einer Unterseite pro Kachel, Adresse "#bereich/teil". */
+interface Part { id: string; name: string; icon: keyof typeof icons; note?: string; body: ReactNode }
+function Page({ tab, title, sub, parts, extra = [], tools, children }: {
+  tab: string; title: string; sub: string; parts: Part[]; extra?: Tile[]; /** Auf Unterseiten rechts neben dem Titel. */ tools?: ReactNode; children?: ReactNode;
+}) {
+  const part = parts.find((p) => p.id === sub);
+  if (part) return (
+    <>
+      <a className="back" href={`#${tab}`}><Icon d="M15 5l-7 7 7 7" />{title}</a>
+      <Top title={part.name}>{tools}</Top>
+      <div className="grid"><section>{part.body}</section></div>
+    </>
+  );
+  return <>{children}<Tiles tiles={[...parts.map((p) => ({ ...p, href: `${tab}/${p.id}` })), ...extra]} /></>;
+}
 
 const answers: [RsvpStatus, string][] = [["ja", "Dabei"], ["nein", "Absage"], ["offen", "Unsicher"]];
 
@@ -16,15 +53,26 @@ function Answer({ ev }: { ev: ClubEvent }) {
 
 const upcoming = (events: ClubEvent[]) => events.filter((e) => e.starts_at.slice(0, 10) >= today());
 
-export function Home({ go }: { go: (tab: string) => void }) {
+export function Home({ sub }: { sub: string }) {
   const { s, me, writer, admin, open } = useClub();
   const saldo = balances(s.entries).get(me.id) ?? 0;
   const next = upcoming(s.events).find((e) => !e.cancelled);
   const year = today().slice(0, 4);
   const top = ranking(s.members, penaltiesIn(s.entries, year), "").filter((b) => b.value).slice(0, 5);
   const yes = next ? s.rsvps.filter((r) => r.event_id === next.id && r.status === "ja").length : 0;
+  const parts: Part[] = [
+    { id: "strafen", name: "Meiste Strafen", icon: "cup", note: `Top 5 in ${year}`, body: <>
+      {top.length ? <Bars bars={top} format={euro} onPick={(id) => open({ type: "member", id })} /> : <p className="hint">In diesem Jahr gibt es noch keine Strafen.</p>}
+      <a className="link" href="#statistik/rangliste">Zur ganzen Rangliste</a></> },
+    { id: "buchungen", name: "Deine Buchungen", icon: "list", note: "Strafen und Zahlungen", body: <>
+      <EntryList hideName readOnly entries={s.entries.filter((e) => e.member_id === me.id).slice(0, 10)} />
+      <button type="button" className="link" onClick={() => open({ type: "member", id: me.id })}>Dein ganzes Konto</button></> },
+  ];
   return (
-    <>
+    <Page tab="start" title="Start" sub={sub} parts={parts} extra={[
+      { name: "Strafenkatalog", icon: "coins", note: "Was kostet was?", href: "club/strafen" },
+      { name: "Teilnahme", icon: "check", note: "Wer ist oft dabei?", href: "statistik/teilnahme" },
+    ]}>
       <header className="top home">
         <Logo />
         <div><h1>{s.club.name}</h1><p className="ident"><span>{me.name}</span><Badges of={me} /></p></div>
@@ -37,7 +85,7 @@ export function Home({ go }: { go: (tab: string) => void }) {
       </section>
       <div className="grid">
         {admin && (!s.penalties.length || s.members.length < 2 || !s.events.length) && (
-          <section className="full">
+          <section>
             <h2>So richtet ihr euch ein</h2>
             <p className="hint">Den aktuellen Kassenstand trägst du als Einnahme mit der Bezeichnung „Startbestand“ ein.</p>
             <p className="actions">
@@ -54,21 +102,11 @@ export function Home({ go }: { go: (tab: string) => void }) {
             <div className="event"><div className="date"><b>{dayParts(next.starts_at).day}</b>{dayParts(next.starts_at).month}</div>
               <div><h3>{next.title}</h3><p className="hint">{dayLong(next.starts_at)}, {next.starts_at.slice(11)} Uhr{next.place && `, ${next.place}`}</p></div></div>
             <Answer ev={next} />
-            <button type="button" className="link" onClick={() => go("termine")}>{yes === 1 ? "1 Zusage" : `${yes} Zusagen`} ansehen</button>
+            <a className="link" href="#termine/kommende">{yes === 1 ? "1 Zusage" : `${yes} Zusagen`} ansehen</a>
           </> : <p className="hint">Es ist noch kein Termin geplant.</p>}
         </section>
-        <section>
-          <h2>Die meisten Strafen {year}</h2>
-          {top.length ? <Bars bars={top} format={euro} onPick={(id) => open({ type: "member", id })} /> : <p className="hint">In diesem Jahr gibt es noch keine Strafen.</p>}
-          <button type="button" className="link" onClick={() => go("statistik")}>Zur ganzen Statistik</button>
-        </section>
-        <section className="full">
-          <h2>Deine letzten Buchungen</h2>
-          <EntryList hideName readOnly entries={s.entries.filter((e) => e.member_id === me.id).slice(0, 4)} />
-          <button type="button" className="link" onClick={() => open({ type: "member", id: me.id })}>Dein ganzes Konto</button>
-        </section>
       </div>
-    </>
+    </Page>
   );
 }
 
@@ -79,8 +117,8 @@ const summary = (entries: Entry[]) => plural.map(([kind, name]) => {
   return cents ? `${name} ${euro(cents)}` : "";
 }).filter(Boolean).join(", ");
 
-export function Money() {
-  const { s, writer, open } = useClub();
+export function Money({ sub }: { sub: string }) {
+  const { s, me, writer, open } = useClub();
   const [filter, setFilter] = useState<EntryKind | "">("");
   const [limit, setLimit] = useState(5);
   const [copied, setCopied] = useState("");
@@ -94,29 +132,14 @@ export function Money() {
   const days = [...Map.groupBy(list, (e) => e.date)];
   const copy = () => navigator.clipboard.writeText(`Offene Beträge, Stand ${dayShort(today())}:\n${due.map((b) => `${b.name}: ${euro(b.value)}`).join("\n")}`)
     .then(() => setCopied("Liste kopiert"), () => setCopied("Kopieren ging nicht"));
-  return (
-    <>
-      <Top title="Kasse">{writer && <p className="actions">
-        <button type="button" onClick={() => open({ type: "booking", kind: "beitrag" })}>Beiträge</button>
-        <button type="button" className="primary" onClick={() => open({ type: "booking" })}>Neue Buchung</button>
-      </p>}</Top>
-      <section className="stats">
-        <p className="figure"><strong>{euro(cash(s.entries))}</strong><span>In der Kasse</span></p>
-        <p className="figure"><strong>{euro(total)}</strong><span>Noch offen</span></p>
-        <p className="figure"><strong>{Math.round(share * 100)} %</strong><span>Bezahlt</span><i className="track"><i style={{ width: `${share * 100}%` }} /></i></p>
-      </section>
-      <div className="grid">
-        <section className="full"><h2>Kassenverlauf</h2><Line points={cashHistory(s.entries)} format={euro} /></section>
-        <section>
-          <h2>Wer noch zahlen muss</h2>
+  const parts: Part[] = [
+    { id: "offen", name: "Wer noch zahlen muss", icon: "wallet", note: due.length ? `${due.length} offen` : "Alle haben bezahlt", body: <>
           {due.length ? <>
             <Bars bars={due} format={euro} onPick={(id) => open(writer ? { type: "booking", memberId: id } : { type: "member", id })} />
             <button type="button" className="link" onClick={copy}>{copied || "Als Liste für den Gruppenchat kopieren"}</button>
           </> : <p className="hint">Alle haben bezahlt.</p>}
-          {!!credit.length && <p className="hint">Guthaben: {credit.map((b) => `${b.name} ${euro(-b.value)}`).join(", ")}</p>}
-        </section>
-        <section>
-          <h2>Kassenbuch</h2>
+          {!!credit.length && <p className="hint">Guthaben: {credit.map((b) => `${b.name} ${euro(-b.value)}`).join(", ")}</p>}</> },
+    { id: "buch", name: "Kassenbuch", icon: "book", note: "Alle Buchungen", body: <>
           <select id="book-filter" aria-label="Buchungen filtern" value={filter} onChange={(e) => { setFilter(e.target.value as EntryKind | ""); setLimit(5); }}>
             <option value="">Alle Buchungen</option>{plural.map(([kind, name]) => <option key={kind} value={kind}>{name}</option>)}
           </select>
@@ -127,12 +150,26 @@ export function Money() {
               <EntryList entries={entries} />
             </details>
           ))}</div>
-          {days.length > limit && <button type="button" onClick={() => setLimit(limit + 10)}>Mehr Tage anzeigen</button>}
-        </section>
-      </div>
-    </>
+          {days.length > limit && <button type="button" onClick={() => setLimit(limit + 10)}>Mehr Tage anzeigen</button>}</> },
+    { id: "verlauf", name: "Kassenverlauf", icon: "line", note: "Entwicklung als Grafik", body: <Line points={cashHistory(s.entries)} format={euro} /> },
+  ];
+  return (
+    <Page tab="kasse" title="Kasse" sub={sub} parts={parts} extra={[{ name: "Dein Konto", icon: "list", note: "Strafen und Zahlungen", onOpen: () => open({ type: "member", id: me.id }) }]}>
+      <Top title="Kasse">{writer && <p className="actions">
+        <button type="button" onClick={() => open({ type: "booking", kind: "beitrag" })}>Beiträge</button>
+        <button type="button" className="primary" onClick={() => open({ type: "booking" })}>Neue Buchung</button>
+      </p>}</Top>
+      <section className="stats">
+        <p className="figure"><strong>{euro(cash(s.entries))}</strong><span>In der Kasse</span></p>
+        <p className="figure"><strong>{euro(total)}</strong><span>Noch offen</span></p>
+        <p className="figure"><strong>{Math.round(share * 100)} %</strong><span>Bezahlt</span><i className="track"><i style={{ width: `${share * 100}%` }} /></i></p>
+      </section>
+    </Page>
   );
 }
+
+/** Kegelabend, für den noch keine Beiträge gebucht sind. */
+const canSettle = (s: State, ev: ClubEvent) => !ev.cancelled && ev.kind === "kegeln" && !s.entries.some((e) => e.kind === "beitrag" && e.event_id === ev.id);
 
 function EventRow({ ev, past }: { ev: ClubEvent; past?: boolean }) {
   const { s, writer, open, save } = useClub();
@@ -161,7 +198,7 @@ function EventRow({ ev, past }: { ev: ClubEvent; past?: boolean }) {
           <button type="button" onClick={() => open({ type: "event", id: ev.id })}>Bearbeiten</button>
           {!ev.cancelled && <button type="button" aria-expanded={edit} onClick={() => setEdit(!edit)}>{edit ? "Fertig" : "Teilnahme"}</button>}
           {past && !ev.cancelled && <button type="button" onClick={() => open({ type: "fine", eventId: ev.id })}>Strafen</button>}
-          {past && !ev.cancelled && ev.kind === "kegeln" && !s.entries.some((e) => e.kind === "beitrag" && e.event_id === ev.id) && <button type="button" className="primary" onClick={() => open({ type: "settle", eventId: ev.id })}>Abrechnen</button>}
+          {past && canSettle(s, ev) && <button type="button" className="primary" onClick={() => open({ type: "settle", eventId: ev.id })}>Abrechnen</button>}
         </p>}
         {edit && <><p className="hint">Tippen wechselt zwischen dabei und nicht dabei.</p>
           <div className="chips">{active.map((m) => <button type="button" key={m.id} aria-pressed={status(m.id) === "ja"} onClick={() => save("PUT", `rsvps/${ev.id}`, { member_id: m.id, status: status(m.id) === "ja" ? "nein" : "ja" })}>{m.name}</button>)}</div></>}
@@ -170,27 +207,34 @@ function EventRow({ ev, past }: { ev: ClubEvent; past?: boolean }) {
   );
 }
 
-export function Events() {
+export function Events({ sub }: { sub: string }) {
   const { s, writer, open } = useClub();
   const [limit, setLimit] = useState(4);
   // Heutige Termine stehen in beiden Listen: noch antworten und schon eintragen.
   const next = upcoming(s.events);
   const past = s.events.filter((e) => e.starts_at.slice(0, 10) <= today()).reverse();
+  const first = next.find((e) => !e.cancelled);
+  const unsettled = past.filter((e) => canSettle(s, e)).length;
+  const add = writer && <button type="button" className="primary" onClick={() => open({ type: "event" })}>Neuer Termin</button>;
+  const parts: Part[] = [
+    { id: "kommende", name: "Kommende Termine", icon: "next", note: `${next.length} geplant`,
+      body: next.length ? <ul className="events">{next.map((e) => <EventRow key={e.id} ev={e} past={false} />)}</ul> : <p className="hint">Es ist noch kein Termin geplant.</p> },
+    { id: "vergangene", name: "Vergangene Termine", icon: "past", note: writer && unsettled ? `${unsettled} noch abzurechnen` : `${past.length} Termine`, body: <>
+      {past.length ? <ul className="events">{past.slice(0, limit).map((e) => <EventRow key={e.id} ev={e} past />)}</ul> : <p className="hint">Hier erscheinen vergangene Termine.</p>}
+      {past.length > limit && <button type="button" onClick={() => setLimit(limit + 8)}>Mehr anzeigen</button>}</> },
+  ];
   return (
-    <>
-      <Top title="Termine">{writer && <button type="button" className="primary" onClick={() => open({ type: "event" })}>Neuer Termin</button>}</Top>
-      <div className="grid">
-        <section><h2>Demnächst</h2>{next.length ? <ul className="events">{next.map((e) => <EventRow key={e.id} ev={e} past={false} />)}</ul> : <p className="hint">Es ist noch kein Termin geplant.</p>}</section>
-        <section><h2>Vergangen</h2>{past.length ? <ul className="events">{past.slice(0, limit).map((e) => <EventRow key={e.id} ev={e} past />)}</ul> : <p className="hint">Hier erscheinen vergangene Termine.</p>}
-          {past.length > limit && <button type="button" onClick={() => setLimit(limit + 8)}>Mehr anzeigen</button>}</section>
-      </div>
-    </>
+    <Page tab="termine" title="Termine" sub={sub} parts={parts} tools={sub === "kommende" && add}>
+      <Top title="Termine">{add}</Top>
+      <div className="grid"><section><h2>Als Nächstes</h2>
+        {first ? <ul className="events"><EventRow ev={first} past={false} /></ul> : <p className="hint">Es ist noch kein Termin geplant.</p>}</section></div>
+    </Page>
   );
 }
 
 const monthNames = ["Jan", "Feb", "Mär", "Apr", "Mai", "Jun", "Jul", "Aug", "Sep", "Okt", "Nov", "Dez"];
 
-export function Stats() {
+export function Stats({ sub }: { sub: string }) {
   const { s, open } = useClub();
   const all = years(s);
   const [year, setYear] = useState(all[0]!);
@@ -214,65 +258,55 @@ export function Stats() {
   const king = often ? ranking(s.members, fines, often.id) : [];
   const tidy = ranking(s.members, fines, "").filter((b) => att.some((a) => a.id === b.id && a.was > 0))
     .map((b) => ({ ...b, value: b.value / att.find((a) => a.id === b.id)!.was })).sort((a, b) => a.value - b.value);
+  const period = <Choice label="Zeitraum" value={year} options={[...all.map((y): [string, string] => [y, y]), ["", "Gesamt"]]} onChange={setYear} />;
+  const none = <p className="hint">In diesem Zeitraum gibt es dazu noch keine Einträge.</p>;
+  const parts: Part[] = [
+    { id: "rangliste", name: "Rangliste", icon: "rank", note: "Wer zahlt am meisten?", body: !fines.length ? none : <>
+            <label className="field"><span className="sr">Rangliste nach</span>
+              <select id="rank-by" value={shown} onChange={(e) => setPen(e.target.value)}><option value="">Alle Strafen in Euro</option>{known.map((k) => <option key={k.id} value={k.id}>{k.name}, Anzahl</option>)}</select></label>
+            <Bars bars={shown === pen ? rank : ranking(s.members, fines, "")} format={shown ? (n) => `${n}×` : euro} onPick={(id) => open({ type: "member", id })} /></> },
+    { id: "rekorde", name: "Rekorde", icon: "cup", note: "Spitzenreiter und Brave", body: !fines.length ? none : <div className="titles">
+            {often && <div><h3>Spitzenreiter {often.name}</h3><p><b>{join(leaders(king))}</b>{king[0]!.value}× {often.name}</p></div>}
+            {!!tidy.length && <div><h3>Bravste Runde</h3><p><b>{join(leaders(tidy))}</b>{euro(Math.round(tidy[0]!.value))} je Abend</p></div>}
+            {!!att.length && <div><h3>Dauerbrenner</h3><p><b>{join(leaders(att))}</b>{att[0]!.value} % der Abende dabei</p></div>}
+            {dear && <div><h3>Teuerster Abend</h3><p><b>{dayShort(dear.event.starts_at)}</b>{euro(dear.cents)} Strafen</p></div>}</div> },
+    { id: "monate", name: "Strafen je Monat", icon: "columns", note: "Verlauf im Jahr", body: !year ? <p className="hint">Wähle oben ein Jahr, um die Monate zu sehen.</p> : !fines.length ? none : <Columns values={months} names={monthNames} format={euro} /> },
+    { id: "arten", name: "Wofür gezahlt wird", icon: "coins", note: "Die teuersten Strafen", body: !fines.length ? none : <>
+            <Bars stacked bars={kinds.slice(0, allKinds ? undefined : 8)} format={euro} detail={(b) => `${(b as (typeof kinds)[number]).qty}×`} />
+            {kinds.length > 8 && <button type="button" className="link" onClick={() => setAllKinds(!allKinds)}>{allKinds ? "Weniger zeigen" : `Alle ${kinds.length} zeigen`}</button>}</> },
+    { id: "abende", name: "Strafen je Abend", icon: "grid", note: "Spieler und Abende", body: !recent.length || !fines.length ? none : <>
+            <p className="hint">Strafen in Euro. Je kräftiger, desto teurer. × bedeutet gefehlt.</p>
+            <Heat members={s.members.filter((m) => m.active)} evenings={recent} fines={fines} was={(e, m) => s.rsvps.some((r) => r.event_id === e && r.member_id === m && r.status === "ja")} onPick={(id) => open({ type: "member", id })} /></> },
+    { id: "wuerfe", name: "Kranz und alle Neune", icon: "star", note: "Die besten Würfe", body: !throwers.length ? none : <Bars bars={throwers} format={(n) => (n === 1 ? "1 Wurf" : `${n} Würfe`)} onPick={(id) => open({ type: "member", id })} /> },
+    { id: "teilnahme", name: "Teilnahme", icon: "check", note: "Wer ist oft dabei?", body: !att.length ? none : <Bars bars={att} format={(n) => `${n} %`} detail={(b) => { const a = b as (typeof att)[number]; return `${a.was} von ${a.of}`; }} onPick={(id) => open({ type: "member", id })} /> },
+  ];
   return (
-    <>
-      <Top title="Statistik"><Choice label="Zeitraum" value={year} options={[...all.map((y): [string, string] => [y, y]), ["", "Gesamt"]]} onChange={setYear} /></Top>
+    <Page tab="statistik" title="Statistik" sub={sub} parts={parts} tools={period}>
+      <Top title="Statistik">{period}</Top>
       <section className="stats">
         <p className="figure"><strong>{euro(total)}</strong><span>Strafen {year || "insgesamt"}</span></p>
         {!!evenings.length && <p className="figure"><strong>{euro(Math.round(total / evenings.length))}</strong><span>Je Kegelabend</span></p>}
         {!!evenings.length && <p className="figure"><strong>{evenings.length}</strong><span>Kegelabende</span></p>}
       </section>
-      {!fines.length ? <div className="grid"><section className="full"><p className="hint">In diesem Zeitraum gibt es noch keine Strafen. Sobald ihr welche eintragt, erscheinen hier Ranglisten und Verläufe.</p></section></div> : (
-        <div className="grid">
-          <section className="full titles">
-            {often && <div><h3>Spitzenreiter {often.name}</h3><p><b>{join(leaders(king))}</b>{king[0]!.value}× {often.name}</p></div>}
-            {!!tidy.length && <div><h3>Bravste Runde</h3><p><b>{join(leaders(tidy))}</b>{euro(Math.round(tidy[0]!.value))} je Abend</p></div>}
-            {!!att.length && <div><h3>Dauerbrenner</h3><p><b>{join(leaders(att))}</b>{att[0]!.value} % der Abende dabei</p></div>}
-            {dear && <div><h3>Teuerster Abend</h3><p><b>{dayShort(dear.event.starts_at)}</b>{euro(dear.cents)} Strafen</p></div>}
-          </section>
-          {year && <section className="full"><h2>Strafen je Monat</h2><Columns values={months} names={monthNames} format={euro} /></section>}
-          <section>
-            <h2>Rangliste</h2>
-            <label className="field"><span className="sr">Rangliste nach</span>
-              <select id="rank-by" value={shown} onChange={(e) => setPen(e.target.value)}><option value="">Alle Strafen in Euro</option>{known.map((k) => <option key={k.id} value={k.id}>{k.name}, Anzahl</option>)}</select></label>
-            <Bars bars={shown === pen ? rank : ranking(s.members, fines, "")} format={shown ? (n) => `${n}×` : euro} onPick={(id) => open({ type: "member", id })} />
-          </section>
-          <section>
-            <h2>Wofür gezahlt wird</h2>
-            <Bars stacked bars={kinds.slice(0, allKinds ? undefined : 8)} format={euro} detail={(b) => `${(b as (typeof kinds)[number]).qty}×`} />
-            {kinds.length > 8 && <button type="button" className="link" onClick={() => setAllKinds(!allKinds)}>{allKinds ? "Weniger zeigen" : `Alle ${kinds.length} zeigen`}</button>}
-          </section>
-          {!!recent.length && <section className="full"><h2>Strafen je Abend</h2><p className="hint">Strafen in Euro. Je kräftiger, desto teurer. × bedeutet gefehlt.</p>
-            <Heat members={s.members.filter((m) => m.active)} evenings={recent} fines={fines} was={(e, m) => s.rsvps.some((r) => r.event_id === e && r.member_id === m && r.status === "ja")} onPick={(id) => open({ type: "member", id })} /></section>}
-          {!!throwers.length && <section><h2>Kranz und alle Neune</h2><Bars bars={throwers} format={(n) => (n === 1 ? "1 Wurf" : `${n} Würfe`)} onPick={(id) => open({ type: "member", id })} /></section>}
-          {!!att.length && <section><h2>Teilnahme an Kegelabenden</h2>
-            <Bars bars={att} format={(n) => `${n} %`} detail={(b) => { const a = b as (typeof att)[number]; return `${a.was} von ${a.of}`; }} onPick={(id) => open({ type: "member", id })} /></section>}
-        </div>
-      )}
-    </>
+    </Page>
   );
 }
 
-export function ClubView({ reload }: { reload: () => void }) {
+export function ClubView({ sub, reload }: { sub: string; reload: () => void }) {
   const { s, me, writer, admin, open } = useClub();
   const [old, setOld] = useState(false);
   const members = s.members.filter((m) => m.active || old), penalties = s.penalties.filter((p) => p.active || old);
   const rules = s.club.info.split("\n").filter((l) => l.trim()).map((l) => { const i = l.indexOf(":"); return i > 0 ? [l.slice(0, i), l.slice(i + 1).trim()] : [l, ""]; });
-  const hasOld = [...s.members, ...s.penalties].some((x) => !x.active);
-  return (
-    <>
-      <Top title="Club">{admin && <p className="actions"><button type="button" onClick={() => open({ type: "club" })}>Club bearbeiten</button>{s.dev && <button type="button" onClick={() => open({ type: "dev" })}>Entwicklerbereich</button>}</p>}</Top>
-      <div className="grid">
-        <section>
-          <h2>Mitglieder</h2>
+  const toggle = (list: { active: number }[], name: string) => list.some((x) => !x.active) && <button type="button" className="link" onClick={() => setOld(!old)}>{name} {old ? "ausblenden" : "zeigen"}</button>;
+  const parts: Part[] = [
+    { id: "mitglieder", name: "Mitglieder", icon: "people", note: `${s.members.filter((m) => m.active).length} Spieler`, body: <>
           <ul className="rows">{members.map((m) => <li key={m.id} className={m.active ? "" : "off"}>
             <button type="button" onClick={() => open({ type: "member", id: m.id })}><span className="names"><b>{m.name}</b>{m.real_name && <small>{m.real_name}</small>}</span>{m.active ? <Badges of={m} /> : <span>Ehemalig</span>}</button>
             {admin && (s.dev || m.id === me.id || m.role !== "admin") && <EditButton label={`${m.name} verwalten`} onClick={() => open({ type: "editMember", id: m.id })} />}
           </li>)}</ul>
           {admin && <button type="button" onClick={() => open({ type: "editMember" })}>Mitglied hinzufügen</button>}
-        </section>
-        <section>
-          <h2>Strafenkatalog</h2>
+          {toggle(s.members, "Ehemalige")}</> },
+    { id: "strafen", name: "Strafenkatalog", icon: "coins", note: `${s.penalties.filter((p) => p.active).length} Strafen`, body: <>
           {!penalties.length && <p className="hint">Noch keine Strafen angelegt.</p>}
           <div className="days">{[...Map.groupBy([...penalties].sort((a, b) => a.cents - b.cents || a.name.localeCompare(b.name, "de")), (p) => p.cents)].map(([cents, items]) => <details key={cents}>
           <summary><span><b>{euro(cents)}</b><small>{items.length === 1 ? items[0]!.name : `${items.length} Strafen`}</small></span></summary>
@@ -281,14 +315,16 @@ export function ClubView({ reload }: { reload: () => void }) {
             {writer && <EditButton label={`${p.name} bearbeiten`} onClick={() => open({ type: "penalty", id: p.id })} />}
           </li>)}</ul></details>)}</div>
           {writer && <button type="button" onClick={() => open({ type: "penalty" })}>Strafe hinzufügen</button>}
-        </section>
-        {!!rules.length && <section className="full"><h2>Regeln</h2>
-          <dl className="rules">{rules.map(([title, text]) => <div key={title}><dt>{title}</dt><dd>{text}</dd></div>)}</dl></section>}
-        <section className="full plain actions">
-          {hasOld && <button type="button" onClick={() => setOld(!old)}>{old ? "Ehemalige ausblenden" : "Ehemalige und alte Strafen zeigen"}</button>}
-          {!isDemo && <button type="button" onClick={async () => { await call("POST", "logout", {}).catch(() => {}); reload(); }}>Abmelden</button>}
-        </section>
-      </div>
-    </>
+          {toggle(s.penalties, "Alte Strafen")}</> },
+    ...(rules.length ? [{ id: "regeln", name: "Regeln", icon: "rules" as const, note: "Kurz zusammengefasst", body: <dl className="rules">{rules.map(([title, text]) => <div key={title}><dt>{title}</dt><dd>{text}</dd></div>)}</dl> }] : []),
+  ];
+  const extra: Tile[] = [
+    ...(admin ? [{ name: "Club bearbeiten", icon: "edit" as const, note: "Name, Beitrag, Regeln", onOpen: () => open({ type: "club" }) }] : []),
+    ...(admin && s.dev ? [{ name: "Entwicklerbereich", icon: "lock" as const, note: "Status und Rechte", onOpen: () => open({ type: "dev" }) }] : []),
+  ];
+  return (
+    <Page tab="club" title="Club" sub={sub} parts={parts} extra={extra}>
+      <Top title="Club">{!isDemo && <button type="button" onClick={async () => { await call("POST", "logout", {}).catch(() => {}); reload(); }}>Abmelden</button>}</Top>
+    </Page>
   );
 }

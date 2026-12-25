@@ -33,6 +33,7 @@ button.icon { flex: none; width: 44px; padding: 0; display: grid; place-items: c
 button:disabled { opacity: .45; cursor: default }
 :focus-visible { outline: 2px solid var(--link); outline-offset: 2px }
 button.primary { background: var(--cream); border-color: var(--cream); color: #15130c }
+a.link { display: inline-flex; align-items: center; min-height: 44px; justify-self: start; color: var(--link); font-size: 14px; font-weight: 550; text-decoration: none } a.link:hover { text-decoration: underline; text-underline-offset: 3px }
 button.link, button.quiet { border: 0; background: none; padding: 8px 0; color: var(--link); text-align: start }
 button.quiet { padding: 8px 10px; font-size: 14px }
 button.link { justify-self: start; font-size: 14px }
@@ -63,6 +64,13 @@ nav svg { width: 23px; fill: none; stroke: currentColor; stroke-width: 1.6; stro
 .top.home { justify-content: start } .top.home > div { flex: 1; display: grid; gap: 8px } .top.home > .primary { flex: 1 0 100% }
 .top .logo { width: 92px }
 .logo { display: block; height: auto }
+.tiles { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; padding: 14px var(--pad) 32px; max-width: 1240px }
+.tiles > * { display: grid; justify-items: start; align-content: start; gap: 2px; min-height: 112px; padding: 16px; border: 1px solid var(--line); border-radius: 12px; background: var(--card); color: var(--ink); text-align: start; text-decoration: none; transition: background .12s, border-color .12s }
+.tiles > :last-child:nth-child(odd) { grid-column: 1 / -1 }
+.tiles .ico { width: 26px; margin-bottom: 10px; color: var(--cream) } .tiles b { font-size: 16px; line-height: 1.25; font-weight: 600 } .tiles small { line-height: 1.35 }
+@media (hover: hover) { .tiles > :hover { background: var(--soft) !important; border-color: var(--edge) } } .tiles > :active { background: var(--soft) }
+.back { display: inline-flex; align-items: center; gap: 4px; min-height: 44px; margin: calc(10px + env(safe-area-inset-top)) var(--pad) -18px; color: var(--link); font-size: 15px; font-weight: 550; text-decoration: none } .back .ico { margin-left: -6px }
+.back + .top { padding-top: 14px }
 .stats { display: grid; grid-template-columns: repeat(3, 1fr); margin: 0 var(--pad); max-width: calc(1240px - 2 * var(--pad)); border: 1px solid var(--line); border-radius: 12px; background: var(--card) }
 .stats .figure { padding: 16px clamp(10px, 2.4vw, 24px); align-content: start } .stats .figure + .figure { border-inline-start: 1px solid var(--line) }
 .figure { display: grid; gap: 4px } .figure span { order: -1; font-size: 13px; line-height: 1.35; color: var(--dim) }
@@ -75,11 +83,9 @@ nav svg { width: 23px; fill: none; stroke: currentColor; stroke-width: 1.6; stro
 
 .actions.low { margin: 2px 0 0 -10px; gap: 0 } .actions.low button:not(.primary) { border: 0; padding: 8px 10px; font-size: 14px; color: var(--link) }
 
-.grid { display: grid; gap: 14px; padding: 14px var(--pad) 40px; max-width: 1240px; align-items: start }
+.grid { display: grid; gap: 14px; padding: 14px var(--pad) 0; max-width: 1240px; align-items: start }
 .grid > section { display: grid; align-content: start; gap: 14px; padding: 18px clamp(16px, 2vw, 24px) 20px; border: 1px solid var(--line); border-radius: 12px; background: var(--card) }
-.grid > .plain { padding: 0; border: 0; background: none; display: flex }
 .grid > section > button:not(.link) { justify-self: start }
-.grid > section > .actions { margin: 0 }
 
 .chips { display: flex; flex-wrap: wrap; gap: 8px }
 .chips button { padding: 6px 13px }
@@ -103,7 +109,7 @@ nav svg { width: 23px; fill: none; stroke: currentColor; stroke-width: 1.6; stro
 .columns b { position: absolute; bottom: 100%; left: 50%; translate: -50% 0; padding-bottom: 3px; color: var(--ink); white-space: nowrap; font-size: 14px }
 .columns b.left { left: 0; translate: 0 } .columns b.right { left: auto; right: 0; translate: 0 }
 
-.titles { grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 20px 24px !important }
+.titles { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 20px 24px !important }
 .titles h3 { font-weight: 450; font-size: 13px; color: var(--dim) }
 .titles p { font-size: 14px; color: var(--dim) } .titles b { display: block; color: var(--ink); font-size: 18px; line-height: 1.2; font-weight: 600 }
 
@@ -181,7 +187,8 @@ legend, .field > span:not(.sr) { padding: 0; margin-bottom: 6px; font-weight: 60
   nav a:hover { color: var(--ink) } nav a[aria-current] { background: var(--soft); color: var(--ink) }
   .top { padding-top: 32px; padding-bottom: 22px } .top.home .logo { display: none }
   .stats .figure { padding-block: 20px }
-  .grid { align-items: stretch; gap: 20px; padding-top: 20px; grid-template-columns: 1fr 1fr } .full { grid-column: 1 / -1 }
+  .grid { padding-top: 20px }
+  .tiles { grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 16px; padding-top: 20px } .tiles > :last-child:nth-child(odd) { grid-column: auto } .tiles > * { min-height: 128px; padding: 20px }
   .toasts { bottom: 24px }
 }
 

@@ -47,8 +47,8 @@ export function App() {
   const [failed, setFailed] = useState("");
   const [sheet, setSheet] = useState<Sheet | null>(null);
   const [toast, setToast] = useState<{ text: string; bad?: boolean; undo?: [string, string, unknown] } | null>(null);
-  const readTab = () => tabs.find((t) => `#${t[0]}` === location.hash)?.[0] ?? "start";
-  const [tab, setTab] = useState<string>(readTab);
+  const readTab = () => { const [tab, sub = ""] = location.hash.slice(1).split("/"); return tabs.some((t) => t[0] === tab) ? { tab, sub } : { tab: "start", sub: "" }; };
+  const [{ tab, sub }, setTab] = useState(readTab);
 
   const load = useCallback(async () => {
     try { setS(await getState()); setAuth(null); setFailed(""); }
@@ -85,7 +85,6 @@ export function App() {
       return false;
     }
   };
-  const go = (id: string) => { if (location.hash === `#${id}`) return; location.hash = id; };
 
   if (auth) return <Entrance setup={auth.setup} code={invited.current} onDone={load} />;
   if (!s) return <main className="entrance"><Logo /><p role="status">{failed || "Wird geladen"}</p>{failed && <button type="button" onClick={load}>Noch einmal versuchen</button>}</main>;
@@ -107,11 +106,11 @@ export function App() {
       ))}</nav>
       <main>
         {failed && <p className="warn stale" role="alert">{failed}</p>}
-        {tab === "start" && <Home go={go} />}
-        {tab === "kasse" && <Money />}
-        {tab === "termine" && <Events />}
-        {tab === "statistik" && <Stats />}
-        {tab === "club" && <ClubView reload={load} />}
+        {tab === "start" && <Home sub={sub} />}
+        {tab === "kasse" && <Money sub={sub} />}
+        {tab === "termine" && <Events sub={sub} />}
+        {tab === "statistik" && <Stats sub={sub} />}
+        {tab === "club" && <ClubView sub={sub} reload={load} />}
       </main>
       {sheet && <Sheets key={JSON.stringify(sheet)} sheet={sheet} onClose={() => setSheet(null)} />}
       <Toast>{message}</Toast>
