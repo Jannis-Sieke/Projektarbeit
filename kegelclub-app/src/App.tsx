@@ -1,0 +1,132 @@
+import { useCallback, useEffect, useRef, useState } from "react";
+import { canWrite } from "../shared/logic.ts";
+import type { State } from "../shared/types.ts";
+import { ApiError, call, getState, isDemo } from "./api.ts";
+import { Sheets } from "./sheets.tsx";
+import { ClubCtx, Field, Form, Pins, type Ctx, type Sheet } from "./ui.tsx";
+import { ClubView, Events, Home, Money, Stats } from "./views.tsx";
+
+const tabs = [
+  ["start", "Start", "M4 11 12 4l8 7v9h-5v-6H9v6H4Z"],
+  ["kasse", "Kasse", "M4 7h16v12H4ZM4 7l11-3v3M16 13h.01"],
+  ["termine", "Termine", "M4 6h16v14H4ZM4 10h16M8 3v4M16 3v4"],
+  ["statistik", "Statistik", "M5 20v-7M12 20V4M19 20v-11"],
+  ["club", "Club", "M9 11a3 3 0 1 0 0-6 3 3 0 0 0 0 6ZM3 20c0-4 2-6 6-6s6 2 6 6M16 5a3 3 0 0 1 0 6M18 14c2 .7 3 2.700 3 6"],
+] as const;
+
+function Entrance({ setup, code, onDone }: { setup: boolean; code: string; onDone: () => void }) {
+  const [f, set] = useState({ code, key: "", club: "", name: "" });
+  const [error, setError] = useState("");
+  const send = async () => {
+    try { await (setup ? call("POST", "setup", { key: f.key, club: f.club, name: f.name }) : call("POST", "login", { code: f.code })); onDone(); }
+    catch (e) { setError((e as Error).message); }
+  };
+  const input = (k: keyof typeof f, type = "text") => <input id={`in-${k}`} type={type} autoComplete="off" value={f[k]} onChange={(e) => set({ ...f, [k]: e.target.value })} />;
+  return (
+    <main className="entrance">
+      <Pins />
+      <div className="sheet">
+        <h1>{setup ? "Euren Club einrichten" : "Willkommen im Kegelclub"}</h1>
+        <Form onSubmit={send} label={setup ? "Club anlegen" : "Anmelden"} disabled={setup ? !(f.key && f.club.trim() && f.name.trim()) : !f.code.trim()}>
+          {setup ? <>
+            <Field label="Name des Clubs">{input("club")}</Field>
+            <Field label="Dein Name">{input("name")}</Field>
+            <Field label="Einrichtungsschlüssel" hint="Das ist der SETUP_KEY, den du beim Veröffentlichen festgelegt hast.">{input("key", "password")}</Field>
+          </> : <Field label="Zugangscode" hint="Den Code bekommst du von eurem Admin.">{input("code")}</Field>}
+          {error && <p className="warn" role="alert">{error}</p>}
+        </Form>
+      </div>
+    </main>
+  );
+}
+
+export function App() {
+  const invited = useRef(/^#einladung-([\w-]+)$/.exec(location.hash)?.[1] ?? "");
+  const [s, setS] = useState<State | null>(null);
+  const [auth, setAuth] = useState<{ setup: boolean } | null>(null);
+  const [failed, setFailed] = useState("");
+  const [sheet, setSheet] = useState<Sheet | null>(null);
+  const [toast, setToast] = useState<{ text: string; bad?: boolean; undo?: [string, string, unknown] } | null>(null);
+  const readTab = () => tabs.find((t) => `#${t[0]}` === location.hash)?.[0] ?? "start";
+  const [tab, setTab] = useState<string>(readTab);
+
+  const load = useCallback(async () => {
+    try { setS(await getState()); setAuth(null); setFailed(""); }
+    catch (e) {
+      if (e instanceof ApiError && e.status === 401) { setS(null); setSheet(null); setAuth({ setup: e.setup }); }
+      else setFailed((e as Error).message);
+    }
+  }, []);
+  useEffect(() => {
+    // Der Code soll nicht im Verlauf oder in weitergeleiteten Links stehen bleiben.
+    if (invited.current) history.replaceState(null, "", location.pathname);
+    load();
+    const onHash = () => { setTab(readTab()); scrollTo(0, 0); };
+    const onShow = () => { if (document.visibilityState === "visible") load(); };
+    addEventListener("hashchange", onHash);
+    document.addEventListener("visibilitychange", onShow);
+    return () => { removeEventListener("hashchange", onHash); document.removeEventListener("visibilitychange", onShow); };
+  }, [load]);
+  useEffect(() => {
+    if (!toast) return;
+    const t = setTimeout(() => setToast(null), toast.undo || toast.bad ? 8000 : 3500);
+    return () => clearTimeout(t);
+  }, [toast]);
+
+  const save: Ctx["save"] = async (method, path, body, done, undo) => {
+    try {
+      await call(method, path, body);
+      if (done) setToast({ text: done, undo });
+      await load();
+      return true;
+    } catch (e) {
+      setToast({ text: (e as Error).message, bad: true });
+      if (e instanceof ApiError && e.status === 401) await load();
+      return false;
+    }
+  };
+  const go = (id: string) => { if (location.hash === `#${id}`) return; location.hash = id; };
+
+  if (auth) return <Entrance setup={auth.setup} code={invited.current} onDone={load} />;
+  if (!s) return <main className="entrance"><Pins /><p role="status">{failed || "Wird geladen"}</p>{failed && <button type="button" onClick={load}>Noch einmal versuchen</button>}</main>;
+
+  const me = s.members.find((m) => m.id === s.me)!;
+  const ctx: Ctx = { s, me, writer: canWrite(me.role), admin: me.role === "admin", open: setSheet, save };
+  const message = toast && (
+    <div className={toast.bad ? "toast bad" : "toast"} role={toast.bad ? "alert" : "status"}>
+      <span>{toast.text}</span>
+      {toast.undo && <button type="button" onClick={() => { const [m, p, b] = toast.undo!; setToast(null); save(m, p, b); }}>Rückgängig</button>}
+    </div>
+  );
+  return (
+    <ClubCtx.Provider value={ctx}>
+      {isDemo && <div className="demo"><span>Entwurf mit erfundenen Daten</span>
+        <button type="button" onClick={() => save("POST", "demo", { me: ctx.writer ? "m1" : "m0" })}>{ctx.writer ? "Als Mitglied ansehen" : "Als Kassenwart ansehen"}</button></div>}
+      <nav aria-label="Bereiche">{tabs.map(([id, name, d]) => (
+        <a key={id} href={`#${id}`} aria-current={tab === id ? "page" : undefined}><svg viewBox="0 0 24 24" aria-hidden="true"><path d={d} /></svg>{name}</a>
+      ))}</nav>
+      <main>
+        {failed && <p className="warn stale" role="alert">{failed}</p>}
+        {tab === "start" && <Home go={go} />}
+        {tab === "kasse" && <Money />}
+        {tab === "termine" && <Events />}
+        {tab === "statistik" && <Stats />}
+        {tab === "club" && <ClubView reload={load} />}
+      </main>
+      {sheet && <Sheets key={JSON.stringify(sheet)} sheet={sheet} onClose={() => setSheet(null)} />}
+      <Toast>{message}</Toast>
+    </ClubCtx.Provider>
+  );
+}
+
+/** Als Popover liegt die Meldung auch über geöffneten Dialogen. */
+function Toast({ children }: { children: React.ReactNode }) {
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const el = ref.current;
+    if (!el?.showPopover) return;
+    if (el.matches(":popover-open")) el.hidePopover();
+    if (children) el.showPopover();
+  }, [children]);
+  return <div ref={ref} popover="manual" className="toasts">{children}</div>;
+}

@@ -1,0 +1,236 @@
+import type { D1Database } from "@cloudflare/workers-types";
+import { canWrite, today } from "../shared/logic.ts";
+import type { Entry, Member, Role } from "../shared/types.ts";
+
+export interface Env { DB: D1Database; SETUP_KEY?: string }
+
+class Fail extends Error {
+  constructor(public status: number, message: string) { super(message); }
+}
+type Body = Record<string, unknown>;
+
+const ALPHABET = "23456789ABCDEFGHJKLMNPQRSTUVWXYZ"; // 32 Zeichen, ohne 0/O und 1/I
+const SESSION_DAYS = 365;
+
+const json = (data: unknown, status = 200, headers: Record<string, string> = {}) =>
+  new Response(JSON.stringify(data), {
+    status, headers: { "content-type": "application/json", "cache-control": "no-store", ...headers },
+  });
+
+async function sha(text: string) {
+  const buf = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text));
+  return [...new Uint8Array(buf)].map((b) => b.toString(16).padStart(2, "0")).join("");
+}
+const random = (length: number) =>
+  [...crypto.getRandomValues(new Uint8Array(length))].map((b) => ALPHABET[b % 32]).join("");
+
+// --- Prüfung der Eingaben ---
+function str(b: Body, key: string, max = 80, optional = false): string {
+  const v = b[key];
+  if (typeof v !== "string" || v.length > max || (!optional && !v.trim())) throw new Fail(400, `Ungültige Angabe: ${key}`);
+  return v.trim();
+}
+function int(b: Body, key: string, min: number, max: number): number {
+  const v = b[key];
+  if (typeof v !== "number" || !Number.isInteger(v) || v < min || v > max) throw new Fail(400, `Ungültige Zahl: ${key}`);
+  return v;
+}
+function oneOf<T extends string>(b: Body, key: string, list: readonly T[]): T {
+  if (!list.includes(b[key] as T)) throw new Fail(400, `Ungültige Angabe: ${key}`);
+  return b[key] as T;
+}
+function when(b: Body, key: string, time: boolean): string {
+  const v = str(b, key, 16);
+  const ok = (time ? /^\d{4}-\d\d-\d\dT\d\d:\d\d$/ : /^\d{4}-\d\d-\d\d$/).test(v);
+  const d = new Date(time ? `${v}:00Z` : `${v}T00:00:00Z`);
+  if (!ok || isNaN(+d) || !d.toISOString().startsWith(v)) throw new Fail(400, `Ungültiges Datum: ${key}`);
+  return v;
+}
+const id = (v: unknown): string => {
+  if (typeof v !== "string" || !/^[\w-]{1,40}$/.test(v)) throw new Fail(400, "Ungültige ID");
+  return v;
+};
+const optId = (v: unknown) => (v == null ? null : id(v));
+
+// --- Anmeldung ---
+const cookieToken = (req: Request) => /(?:^|;\s*)kc=([A-Z0-9]+)/.exec(req.headers.get("cookie") ?? "")?.[1];
+const cookie = (req: Request, value: string, days: number) =>
+  `kc=${value}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${days * 86400}${new URL(req.url).protocol === "https:" ? "; Secure" : ""}`;
+
+async function startSession(req: Request, db: D1Database, memberId: string) {
+  const token = random(40);
+  await db.batch([
+    db.prepare("DELETE FROM sessions WHERE expires < ?").bind(Date.now()),
+    db.prepare("INSERT INTO sessions VALUES (?, ?, ?)").bind(await sha(token), memberId, Date.now() + SESSION_DAYS * 864e5),
+  ]);
+  return json({ ok: true }, 200, { "set-cookie": cookie(req, token, SESSION_DAYS) });
+}
+
+async function handle(req: Request, env: Env): Promise<Response> {
+  const db = env.DB;
+  const [, , what = "", rawId, action] = new URL(req.url).pathname.split("/");
+  const route = `${req.method} ${what}${action ? `/${action}` : ""}`;
+  let b: Body = {};
+  if (req.method !== "GET") {
+    // Ein Formular einer fremden Seite kann kein JSON senden, das schützt zusätzlich zu SameSite.
+    if (!req.headers.get("content-type")?.startsWith("application/json")) throw new Fail(415, "JSON erwartet");
+    const parsed: unknown = await req.json().catch(() => null);
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) throw new Fail(400, "Ungültige Anfrage");
+    b = parsed as Body;
+  }
+
+  if (route === "POST setup") {
+    if (!env.SETUP_KEY || b.key !== env.SETUP_KEY) throw new Fail(403, "Der Einrichtungsschlüssel stimmt nicht.");
+    const memberId = crypto.randomUUID();
+    const clubName = str(b, "club"), name = str(b, "name");
+    if (await db.prepare("SELECT 1 FROM club").first()) throw new Fail(409, "Der Club ist schon eingerichtet.");
+    // Die feste ID 1 lässt bei zwei gleichzeitigen Versuchen den zweiten scheitern.
+    await db.batch([
+      db.prepare("INSERT INTO club (id, name) VALUES (1, ?)").bind(clubName),
+      db.prepare("INSERT INTO members (id, name, role, joined) VALUES (?, ?, 'admin', ?)").bind(memberId, name, today()),
+    ]);
+    return startSession(req, db, memberId);
+  }
+  if (route === "POST login") {
+    const code = str(b, "code", 40).toUpperCase().replace(/[^A-Z0-9]/g, "");
+    const m = await db.prepare("SELECT id FROM members WHERE code_hash = ? AND active = 1").bind(await sha(code)).first<{ id: string }>();
+    if (!m) throw new Fail(403, "Dieser Code ist nicht gültig. Frag euren Admin nach einem neuen.");
+    return startSession(req, db, m.id);
+  }
+
+  const token = cookieToken(req);
+  const tokenHash = token ? await sha(token) : "";
+  const me = token
+    ? await db.prepare(
+        "SELECT m.id, m.name, m.role FROM sessions s JOIN members m ON m.id = s.member_id WHERE s.token_hash = ? AND s.expires > ? AND m.active = 1",
+      ).bind(tokenHash, Date.now()).first<Pick<Member, "id" | "name" | "role">>()
+    : null;
+  if (!me) {
+    const club = await db.prepare("SELECT 1 FROM club").first();
+    return json({ error: "Bitte anmelden.", setup: !club }, 401);
+  }
+  const writer = () => { if (!canWrite(me.role)) throw new Fail(403, "Dafür fehlt dir die Berechtigung."); };
+  const admin = () => { if (me.role !== "admin") throw new Fail(403, "Das kann nur ein Admin."); };
+
+  switch (route) {
+    case "POST logout":
+      await db.prepare("DELETE FROM sessions WHERE token_hash = ?").bind(tokenHash).run();
+      return json({ ok: true }, 200, { "set-cookie": cookie(req, "", 0) });
+
+    case "GET state": {
+      const r = await db.batch<any>([
+        db.prepare("SELECT name, dues_cents FROM club"),
+        db.prepare("SELECT id, name, role, active, joined FROM members ORDER BY name COLLATE NOCASE"),
+        db.prepare("SELECT * FROM penalties ORDER BY rowid"),
+        db.prepare("SELECT * FROM events ORDER BY starts_at"),
+        db.prepare("SELECT * FROM rsvps"),
+        db.prepare("SELECT id, kind, member_id, event_id, penalty_id, label, qty, cents, date, created_by FROM entries WHERE voided_at IS NULL ORDER BY date DESC, created_at DESC, rowid DESC"),
+      ]);
+      const [club, members, penalties, events, rsvps, entries] = r.map((x) => x.results);
+      return json({ me: me.id, club: club![0], members, penalties, events, rsvps, entries });
+    }
+
+    case "POST entries": {
+      writer();
+      if (!Array.isArray(b.entries) || !b.entries.length || b.entries.length > 500) throw new Fail(400, "Keine Buchungen");
+      const rows = (b.entries as Body[]).map((e) => {
+        const kind = oneOf(e, "kind", ["strafe", "beitrag", "zahlung", "einnahme", "ausgabe"] as const);
+        const row: Omit<Entry, "created_by"> = {
+          id: id(e.id), kind, label: str(e, "label"), qty: int(e, "qty", 1, 999), cents: int(e, "cents", 1, 10_000_000),
+          date: when(e, "date", false), member_id: optId(e.member_id), event_id: optId(e.event_id), penalty_id: optId(e.penalty_id),
+        };
+        if ((kind === "einnahme" || kind === "ausgabe") !== (row.member_id === null)) throw new Fail(400, "Mitglied passt nicht zur Buchungsart");
+        return row;
+      });
+      // Eine Anweisung für alle Zeilen: ganz oder gar nicht. Die IDs kommen vom Gerät,
+      // ein erneutes Senden nach einem Funkloch bucht deshalb nichts doppelt.
+      await db.prepare(
+        `INSERT INTO entries (id, kind, member_id, event_id, penalty_id, label, qty, cents, date, created_by, created_at)
+         SELECT value ->> 'id', value ->> 'kind', value ->> 'member_id', value ->> 'event_id', value ->> 'penalty_id',
+                value ->> 'label', value ->> 'qty', value ->> 'cents', value ->> 'date', ?2, ?3
+         FROM json_each(?1) WHERE true ON CONFLICT (id) DO NOTHING`,
+      ).bind(JSON.stringify(rows), me.id, new Date().toISOString()).run();
+      return json({ ok: true });
+    }
+    case "PUT entries": {
+      writer();
+      const voided = b.voided === true;
+      await db.prepare("UPDATE entries SET voided_at = ?, voided_by = ? WHERE id = ?")
+        .bind(voided ? new Date().toISOString() : null, voided ? me.id : null, id(rawId)).run();
+      return json({ ok: true });
+    }
+
+    case "PUT events":
+      writer();
+      await db.prepare(
+        `INSERT INTO events (id, title, kind, starts_at, place, note, cancelled) VALUES (?, ?, ?, ?, ?, ?, ?)
+         ON CONFLICT (id) DO UPDATE SET title = excluded.title, kind = excluded.kind, starts_at = excluded.starts_at,
+         place = excluded.place, note = excluded.note, cancelled = excluded.cancelled`,
+      ).bind(id(rawId), str(b, "title"), oneOf(b, "kind", ["kegeln", "tour", "sonstiges"] as const), when(b, "starts_at", true),
+        str(b, "place", 120, true), str(b, "note", 1000, true), int(b, "cancelled", 0, 1)).run();
+      return json({ ok: true });
+
+    case "PUT rsvps": {
+      const memberId = id(b.member_id), eventId = id(rawId);
+      if (!canWrite(me.role)) {
+        if (memberId !== me.id) throw new Fail(403, "Du kannst nur für dich selbst antworten.");
+        const ev = await db.prepare("SELECT starts_at FROM events WHERE id = ?").bind(eventId).first<{ starts_at: string }>();
+        if (ev && ev.starts_at.slice(0, 10) < today()) throw new Fail(403, "Der Termin ist schon vorbei.");
+      }
+      await db.prepare("INSERT INTO rsvps VALUES (?, ?, ?) ON CONFLICT (event_id, member_id) DO UPDATE SET status = excluded.status")
+        .bind(eventId, memberId, oneOf(b, "status", ["ja", "nein", "offen"] as const)).run();
+      return json({ ok: true });
+    }
+
+    case "PUT penalties":
+      writer();
+      await db.prepare(
+        `INSERT INTO penalties (id, name, cents, active) VALUES (?, ?, ?, ?)
+         ON CONFLICT (id) DO UPDATE SET name = excluded.name, cents = excluded.cents, active = excluded.active`,
+      ).bind(id(rawId), str(b, "name", 40), int(b, "cents", 1, 1_000_000), int(b, "active", 0, 1)).run();
+      return json({ ok: true });
+
+    case "PUT members": {
+      admin();
+      const memberId = id(rawId);
+      const role: Role = oneOf(b, "role", ["admin", "pflege", "mitglied"] as const);
+      const active = int(b, "active", 0, 1);
+      if (memberId === me.id && (role !== "admin" || !active)) throw new Fail(400, "Du kannst dir die Adminrechte nicht selbst entziehen.");
+      await db.prepare(
+        `INSERT INTO members (id, name, role, active, joined) VALUES (?, ?, ?, ?, ?)
+         ON CONFLICT (id) DO UPDATE SET name = excluded.name, role = excluded.role, active = excluded.active, joined = excluded.joined`,
+      ).bind(memberId, str(b, "name", 40), role, active, when(b, "joined", false)).run();
+      return json({ ok: true });
+    }
+    case "POST members/code": {
+      // Ein neuer Code macht den alten ungültig und meldet die anderen Geräte des Mitglieds ab.
+      admin();
+      const memberId = id(rawId), code = random(12);
+      const [r] = await db.batch([
+        db.prepare("UPDATE members SET code_hash = ? WHERE id = ? AND active = 1").bind(await sha(code), memberId),
+        db.prepare("DELETE FROM sessions WHERE member_id = ? AND token_hash <> ?").bind(memberId, tokenHash),
+      ]);
+      if (!r!.meta.changes) throw new Fail(404, "Mitglied nicht gefunden");
+      return json({ code: code.match(/.{4}/g)!.join("-") });
+    }
+
+    case "PUT club":
+      admin();
+      await db.prepare("UPDATE club SET name = ?, dues_cents = ? WHERE id = 1").bind(str(b, "name"), int(b, "dues_cents", 0, 1_000_000)).run();
+      return json({ ok: true });
+  }
+  throw new Fail(404, "Nicht gefunden");
+}
+
+export default {
+  async fetch(req: Request, env: Env): Promise<Response> {
+    try {
+      return await handle(req, env);
+    } catch (e) {
+      if (e instanceof Fail) return json({ error: e.message }, e.status);
+      if (String(e).includes("FOREIGN KEY")) return json({ error: "Verweis auf einen unbekannten Eintrag." }, 400);
+      console.error(e);
+      return json({ error: "Auf dem Server ist etwas schiefgelaufen." }, 500);
+    }
+  },
+};
