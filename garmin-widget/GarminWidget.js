@@ -609,22 +609,34 @@ function embed(value) {
 const PAGE_CSS = `
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
 html{background:var(--bottom)}
-body{position:relative;isolation:isolate;margin:0;min-height:100vh;color:#fff;background:linear-gradient(var(--top),var(--bottom)) fixed;--c:61 214 195;
+body{position:relative;isolation:isolate;margin:0;min-height:100vh;color:#fff;background:linear-gradient(var(--top),var(--bottom)) fixed;--c:61 214 195;--muted:rgba(255,255,255,.78);--track:rgba(255,255,255,.18);
   font:16px/1.4 ui-rounded,-apple-system,system-ui,sans-serif;-webkit-text-size-adjust:100%}
 /* oben Platz für die schwebenden Knöpfe von Scriptable, safe-area-inset-top enthält sie bereits */
 main{max-width:560px;margin:auto;padding:max(93px,calc(env(safe-area-inset-top) - 8px)) 16px calc(116px + env(safe-area-inset-bottom))}
 header{display:flex;align-items:center;gap:8px;color:var(--muted);font-size:14px}
 #state{flex:1}
-header button{width:44px;height:44px;border:0;border-radius:22px;background:rgba(255,255,255,.12);color:#fff;padding:0}
+header button{width:44px;height:44px;border:0;border-radius:22px;background:rgba(255,255,255,.12);color:#fff;padding:0;box-shadow:0 4px 14px rgba(0,0,0,.2)}
 svg.icon{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round;vertical-align:middle}
 h1{font-size:30px;font-weight:800;line-height:1.2;margin:8px 0 20px;letter-spacing:-.02em;text-wrap:balance}
-body::before{content:"";position:absolute;inset:0 0 auto;height:420px;z-index:-1;pointer-events:none;
-  background:radial-gradient(90% 100% at 85% 0,rgb(var(--c)/.38),transparent 70%)}
+/* Farbflächen hinter dem Glas: ohne sie wäre die Unschärfe nicht zu sehen */
+body::before{content:"";position:fixed;inset:0;z-index:-1;pointer-events:none;background:
+  radial-gradient(75% 38% at 92% 4%,rgb(var(--c)/.46),transparent),
+  radial-gradient(70% 36% at 0 34%,rgb(var(--c2)/.6),transparent),
+  radial-gradient(75% 36% at 100% 66%,rgb(var(--c3)/.55),transparent),
+  radial-gradient(80% 34% at 10% 100%,rgb(var(--c)/.5),transparent)}
+body.teal{--c2:64 110 255;--c3:190 70 220}body.violet{--c2:255 80 150;--c3:50 120 255}body.yellow{--c2:255 100 60;--c3:30 170 200}
+/* Nachbildung von Liquid Glass: Unschärfe, Glanz und Lichtkante. Das Original gibt es nur für native Apps. */
+.card,nav,header button{position:relative;-webkit-backdrop-filter:blur(22px) saturate(1.7);backdrop-filter:blur(22px) saturate(1.7)}
+.card::after,nav::after,header button::after{content:"";position:absolute;inset:0;border-radius:inherit;padding:1.2px;pointer-events:none;
+  background:linear-gradient(145deg,rgba(255,255,255,.75),rgba(255,255,255,.12) 32%,rgba(255,255,255,.06) 65%,rgba(255,255,255,.45));
+  -webkit-mask:linear-gradient(#000 0 0) content-box,linear-gradient(#000 0 0);-webkit-mask-composite:xor;
+  mask:linear-gradient(#000 0 0) content-box exclude,linear-gradient(#000 0 0)}
 h1 em{font-style:normal;color:rgb(var(--c))}
 .teal{--c:61 214 195}.red{--c:255 69 58}.yellow{--c:255 214 10}.blue{--c:127 178 255}
 .violet{--c:168 150 255}.pink{--c:255 107 157}.cyan{--c:76 201 240}.green{--c:92 220 120}.orange{--c:255 159 67}
-.card{background:linear-gradient(160deg,rgb(var(--c)/.16),rgb(var(--c)/.04) 60%),var(--card);border-radius:26px;padding:18px;margin-bottom:12px}
-.tile{background:linear-gradient(150deg,rgb(var(--c)/.46),rgb(var(--c)/.14)),var(--card)}
+.card{background:linear-gradient(165deg,rgba(255,255,255,.13),rgba(255,255,255,.02) 45%),rgba(12,12,18,.42);
+  border-radius:30px;padding:18px;margin-bottom:12px;box-shadow:0 10px 30px rgba(0,0,0,.22),inset 0 1px 12px rgba(255,255,255,.07)}
+.tile{background:linear-gradient(165deg,rgba(255,255,255,.16),rgba(255,255,255,0) 45%),linear-gradient(150deg,rgb(var(--c)/.42),rgb(var(--c)/.2)),rgba(12,12,18,.4)}
 .tile .note,.tile .big small{color:rgba(255,255,255,.82)}
 .card h2{display:flex;align-items:center;gap:10px;font-size:15px;font-weight:600;margin:0}
 .badge{flex:none;display:grid;place-items:center;width:34px;height:34px;border-radius:12px;background:rgb(var(--c));color:#101214}
@@ -640,14 +652,14 @@ h1 em{font-style:normal;color:rgb(var(--c))}
 .anim .card:nth-of-type(2){animation-delay:.05s}.anim .card:nth-of-type(n+3){animation-delay:.1s}
 .anim .ring .value{animation:sweep .9s .1s both cubic-bezier(.2,.8,.2,1)}
 .anim .marks{animation:grow .6s .1s both cubic-bezier(.2,.8,.2,1);transform-origin:0 128px}
-@keyframes rise{from{opacity:0;transform:translateY(14px)}}
+@keyframes rise{from{transform:translateY(18px) scale(.98)}}
 @keyframes sweep{from{stroke-dashoffset:100}}
 @keyframes grow{from{transform:scaleY(0)}}
 @media (prefers-reduced-motion:reduce){.anim *{animation:none!important}}
 .big{font-size:38px;font-weight:700;letter-spacing:-.03em;line-height:1.15;font-variant-numeric:tabular-nums}
 .big small{font-size:16px;font-weight:400;letter-spacing:0;color:var(--muted)}
 .note{color:var(--muted);font-size:14px;margin:4px 0 0}
-.warn{border:1px solid #d28e05;border-radius:12px;padding:8px 12px;font-size:14px;margin:0 0 12px}
+.warn{background:rgba(12,12,18,.6);border:1px solid #ffb547;border-radius:12px;padding:8px 12px;font-size:14px;margin:0 0 12px}
 .pair{display:grid;grid-template-columns:1fr 1fr;gap:12px}
 .chart{display:block;width:100%;margin-top:8px;touch-action:pan-y}
 .chart text{fill:var(--muted);font-size:11px}
@@ -669,10 +681,9 @@ h2+.item{border-top:0}
 .item div:last-child{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
 .item span{display:block;color:var(--muted);font-size:14px}
 nav{position:fixed;left:16px;right:16px;bottom:calc(10px + env(safe-area-inset-bottom));max-width:440px;margin:auto;display:flex;gap:4px;padding:6px;
-  border-radius:32px;background:rgba(44,44,50,.82);-webkit-backdrop-filter:blur(22px) saturate(1.6);backdrop-filter:blur(22px) saturate(1.6);
-  box-shadow:0 8px 28px rgba(0,0,0,.45),inset 0 0 0 1px rgba(255,255,255,.1)}
-nav button{flex:1;min-height:52px;border:0;border-radius:26px;background:none;color:#d0d0d6;font:inherit;font-size:12px}
-nav button[aria-selected=true]{background:rgb(var(--c));color:#101214;font-weight:700}
+  border-radius:32px;background:linear-gradient(rgba(255,255,255,.12),rgba(255,255,255,.03)),rgba(16,16,22,.5);box-shadow:0 10px 30px rgba(0,0,0,.4)}
+nav button{flex:1;min-height:52px;border:0;border-radius:26px;background:none;color:#f0f0f4;font:inherit;font-size:12px}
+nav button[aria-selected=true]{background:linear-gradient(rgba(255,255,255,.35),rgba(255,255,255,0) 60%),rgb(var(--c));color:#101214;font-weight:700}
 nav svg.icon{display:block;margin:0 auto 2px}
 button:focus-visible,summary:focus-visible{outline:2px solid #fff;outline-offset:-2px;border-radius:8px}
 `;
