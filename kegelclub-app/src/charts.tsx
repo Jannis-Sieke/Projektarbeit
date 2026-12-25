@@ -50,7 +50,7 @@ export function Line({ points, format }: { points: { date: string; value: number
   );
 }
 
-/** Wer hat an welchem Abend wie viel gesammelt: je dunkler, desto mehr. */
+/** Wer hat an welchem Abend wie viel gesammelt: je kräftiger, desto mehr. */
 export function Heat({ members, evenings, fines, was, onPick }: {
   members: Member[]; evenings: ClubEvent[]; fines: Entry[]; was: (event: string, member: string) => boolean; onPick: (id: string) => void;
 }) {
@@ -76,17 +76,17 @@ export function Mug({ share, label }: { share: number; label: string }) {
   return (
     <svg className="mug" viewBox="0 0 190 200" role="img" aria-label={label}>
       <defs><clipPath id="glass"><path d="M22 34h108l-7 146q-1 8-9 8H38q-8 0-9-8Z" /></clipPath></defs>
-      <path d="M128 66h18q26 0 26 28v26q0 32-34 34h-14" fill="none" stroke="#fff" strokeWidth="13" strokeLinecap="round" opacity=".9" />
-      <path d="M22 34h108l-7 146q-1 8-9 8H38q-8 0-9-8Z" fill="#fff" opacity=".38" />
+      <path d="M128 66h18q26 0 26 28v26q0 32-34 34h-14" fill="none" stroke="#f3dfae" strokeWidth="13" strokeLinecap="round" opacity=".9" />
+      <path d="M22 34h108l-7 146q-1 8-9 8H38q-8 0-9-8Z" fill="#fff" opacity=".12" />
       <g clipPath="url(#glass)">
-        <rect x="10" y={top} width="130" height="200" fill="#8f4400" />
-        <rect x="10" y={top} width="26" height="200" fill="#a95800" />
+        <rect x="10" y={top} width="130" height="200" fill="#c9820f" />
+        <rect x="10" y={top} width="26" height="200" fill="#dd9a26" />
         {[[52, 40, 4], [74, 78, 3], [98, 54, 5], [62, 108, 3], [108, 96, 3], [84, 26, 3]].map(([x, d, r]) => <circle key={`${x}`} cx={x} cy={top + d!} r={r} fill="#ffd98a" opacity=".7" />)}
         <rect x="10" y={top - 14} width="130" height="22" fill="#fffaf0" />
         {[20, 42, 64, 86, 108, 128].map((x, i) => <circle key={x} cx={x} cy={top - 12 - (i % 2) * 4} r="14" fill="#fffaf0" />)}
       </g>
       <path d="M54 62l3 104M76 62v104M98 62l-3 104" stroke="#fff" strokeWidth="5" strokeLinecap="round" opacity=".28" />
-      <path d="M22 34h108l-7 146q-1 8-9 8H38q-8 0-9-8Z" fill="none" stroke="#fff" strokeWidth="6" strokeLinejoin="round" />
+      <path d="M22 34h108l-7 146q-1 8-9 8H38q-8 0-9-8Z" fill="none" stroke="#f3dfae" strokeWidth="6" strokeLinejoin="round" />
     </svg>
   );
 }

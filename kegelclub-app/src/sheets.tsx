@@ -148,7 +148,7 @@ function MemberSheet({ id, onClose }: { id: string; onClose: () => void }) {
   const perNight = nights.map((e) => own.reduce((n, x) => (x.kind === "strafe" && x.event_id === e.id ? n + x.cents : n), 0));
   return (
     <Dialog title={m.name} onClose={onClose}>
-      <p><Badge status={s.statuses.find((x) => x.id === m.status_id)} /></p>
+      <p className="ident">{m.real_name && <span>{m.real_name}</span>}<Badge status={s.statuses.find((x) => x.id === m.status_id)} /></p>
       <p className="figure"><strong className={saldo > 0 ? "due" : ""}>{euro(Math.abs(saldo))}</strong><span>{saldo > 0 ? "offen" : saldo < 0 ? "Guthaben" : "alles bezahlt"}</span></p>
       {writer && <button type="button" className="primary wide" onClick={() => open({ type: "booking", memberId: id })}>Zahlung buchen</button>}
       {perNight.some(Boolean) && <><h3>Strafen an den letzten Kegelabenden</h3><Columns values={perNight} names={nights.map((e) => { const d = dayParts(e.starts_at); return `${d.day}.\n${d.month}`; })} format={euro} /></>}
@@ -221,11 +221,11 @@ function EditMemberSheet({ id, onClose }: { id?: string; onClose: () => void }) 
   const { s, me, save } = useClub();
   const [key] = useState(() => id ?? crypto.randomUUID());
   const old = s.members.find((m) => m.id === key);
-  const [f, set] = useState(() => old ?? { id: key, name: "", active: 1, joined: today() });
+  const [f, set] = useState(() => old ?? { id: key, name: "", real_name: "", active: 1, joined: today() });
   const [invite, setInvite] = useState("");
   const [copied, setCopied] = useState(false);
   const [error, setError] = useState("");
-  const store = (active: number, msg: string) => save("PUT", `members/${key}`, { name: f.name, joined: f.joined, active }, msg);
+  const store = (active: number, msg: string) => save("PUT", `members/${key}`, { name: f.name, real_name: f.real_name, joined: f.joined, active }, msg);
   const newCode = async () => {
     try { setInvite((await call("POST", `members/${key}/code`, {})).code); setCopied(false); setError(""); }
     catch (e) { setError((e as Error).message); }
@@ -235,7 +235,8 @@ function EditMemberSheet({ id, onClose }: { id?: string; onClose: () => void }) 
     <Dialog title={old ? old.name : "Neues Mitglied"} onClose={onClose}>
       <Form onSubmit={async () => { const isNew = !old; if (await store(f.active, "Mitglied gespeichert")) { if (isNew) await newCode(); else onClose(); } }} label="Speichern" disabled={!f.name.trim() || !f.joined}
         extra={old && old.id !== me.id && <button type="button" onClick={async () => { if (await store(old.active ? 0 : 1, old.active ? `${old.name} ist jetzt ehemalig` : `${old.name} ist wieder aktiv`)) onClose(); }}>{old.active ? "Austragen" : "Wieder aufnehmen"}</button>}>
-        <Field label="Name"><input id="mem-name" maxLength={40} value={f.name} onChange={(e) => set({ ...f, name: e.target.value })} /></Field>
+        <Field label="Clubname"><input id="mem-name" maxLength={40} value={f.name} onChange={(e) => set({ ...f, name: e.target.value })} /></Field>
+        <Field label="Vor- und Nachname"><input id="mem-real" maxLength={60} value={f.real_name} onChange={(e) => set({ ...f, real_name: e.target.value })} /></Field>
         <p className="hint">Status und Rechte legt nur der Entwickler fest.</p>
         <Field label="Dabei seit"><input id="mem-joined" type="date" value={f.joined} onChange={(e) => set({ ...f, joined: e.target.value })} /></Field>
       </Form>

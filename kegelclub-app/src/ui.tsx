@@ -1,4 +1,5 @@
 import { createContext, useContext, useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
+import logo from "./logo.webp";
 import type { Bar } from "../shared/logic.ts";
 import type { EntryKind, Member, State, Status } from "../shared/types.ts";
 
@@ -112,25 +113,6 @@ export function Bars({ bars, format, onPick, detail }: {
 
 export const Badge = ({ status }: { status?: Status }) => (status ? <span className={`badge c${status.color}`}>{status.name}</span> : null);
 
-/** Die neun Kegel in ihrer Aufstellung, hintere Reihen zuerst. */
-export function Pins() {
-  const rows = [[0], [-1, 1], [-2, 0, 2], [-1, 1], [0]];
-  return (
-    <svg className="pins" viewBox="0 0 320 210" aria-hidden="true">
-      <path d="M128 40h64l128 170H0Z" fill="#fff" opacity=".28" />
-      <path d="M160 40v170M144 40 80 210M176 40l64 170" stroke="#8a4b00" opacity=".25" fill="none" />
-      {rows.flatMap((row, r) => row.map((x) => {
-        const k = 0.62 + r * 0.11;
-        return (
-          <g key={`${r}${x}`} transform={`translate(${160 + x * (27 + r * 5)} ${84 + r * 28}) scale(${k})`}>
-            <ellipse cx="16" cy="0" rx="26" ry="6" fill="#6b3200" opacity=".4" />
-            <path d="M0-92c-9 0-14 7-13 16 1 7 4 11 3 18-2 11-12 18-12 34C-22-10-17-2-12 2h24c5-4 10-12 10-26 0-16-10-23-12-34-1-7 2-11 3-18 1-9-4-16-13-16Z" fill="#fff" />
-            <path d="M4-91c4 3 6 8 5 15-1 7-4 11-3 18 2 11 7 18 7 34 0 14-4 22-9 26h8c5-4 10-12 10-26 0-16-10-23-12-34-1-7 2-11 3-18 1-7-3-13-9-15Z" fill="#f3dfc0" />
-            <path d="M-12-69h24l-1.500 6h-21Z" fill="#e23b2e" />
-            {r === 2 && x === 0 && <path d="M-8-90-11-104l6 5 5-8 5 8 6-5-3 14Z" fill="#e23b2e" />}
-          </g>
-        );
-      }))}
-    </svg>
-  );
-}
+export const Logo = () => <img className="logo" src={logo} width="720" height="720" alt="Clublogo" />;
+/** Kleines Logo in den Kopfzeilen, nur wo Platz ist. */
+export const Mark = () => <img className="mark" src={logo} alt="" />;

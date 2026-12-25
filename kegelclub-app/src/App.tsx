@@ -3,7 +3,7 @@ import { canWrite } from "../shared/logic.ts";
 import type { State } from "../shared/types.ts";
 import { ApiError, call, getState, isDemo } from "./api.ts";
 import { Sheets } from "./sheets.tsx";
-import { ClubCtx, Field, Form, Pins, type Ctx, type Sheet } from "./ui.tsx";
+import { ClubCtx, Field, Form, Logo, type Ctx, type Sheet } from "./ui.tsx";
 import { ClubView, Events, Home, Money, Stats } from "./views.tsx";
 
 const tabs = [
@@ -24,13 +24,13 @@ function Entrance({ setup, code, onDone }: { setup: boolean; code: string; onDon
   const input = (k: keyof typeof f, type = "text") => <input id={`in-${k}`} type={type} autoComplete="off" value={f[k]} onChange={(e) => set({ ...f, [k]: e.target.value })} />;
   return (
     <main className="entrance">
-      <Pins />
+      <Logo />
       <div className="sheet">
         <h1>{setup ? "Euren Club einrichten" : "Willkommen im Kegelclub"}</h1>
         <Form onSubmit={send} label={setup ? "Club anlegen" : "Anmelden"} disabled={setup ? !(f.key && f.club.trim() && f.name.trim()) : !f.code.trim()}>
           {setup ? <>
             <Field label="Name des Clubs">{input("club")}</Field>
-            <Field label="Dein Name" hint="Du wirst Besitzer der App und bekommst alle Rechte.">{input("name")}</Field>
+            <Field label="Dein Name" hint="Dein Clubname. Du wirst Besitzer der App und bekommst alle Rechte.">{input("name")}</Field>
             <Field label="Einrichtungsschlüssel" hint="Das ist der SETUP_KEY, den du beim Veröffentlichen festgelegt hast.">{input("key", "password")}</Field>
           </> : <Field label="Zugangscode" hint="Den Code bekommst du von eurem Admin.">{input("code")}</Field>}
           {error && <p className="warn" role="alert">{error}</p>}
@@ -88,7 +88,7 @@ export function App() {
   const go = (id: string) => { if (location.hash === `#${id}`) return; location.hash = id; };
 
   if (auth) return <Entrance setup={auth.setup} code={invited.current} onDone={load} />;
-  if (!s) return <main className="entrance"><Pins /><p role="status">{failed || "Wird geladen"}</p>{failed && <button type="button" onClick={load}>Noch einmal versuchen</button>}</main>;
+  if (!s) return <main className="entrance"><Logo /><p role="status">{failed || "Wird geladen"}</p>{failed && <button type="button" onClick={load}>Noch einmal versuchen</button>}</main>;
 
   const me = s.members.find((m) => m.id === s.me)!;
   const ctx: Ctx = { s, me, writer: canWrite(me.role), admin: me.role === "admin", open: setSheet, save, reload: load };

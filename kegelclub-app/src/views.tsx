@@ -4,7 +4,7 @@ import type { ClubEvent, Entry, EntryKind, RsvpStatus } from "../shared/types.ts
 import { call, isDemo } from "./api.ts";
 import { EntryList } from "./sheets.tsx";
 import { Columns, Heat, Line, Mug } from "./charts.tsx";
-import { Badge, Bars, Choice, Pins, dayLong, dayParts, dayShort, useClub } from "./ui.tsx";
+import { Badge, Bars, Choice, Logo, Mark, dayLong, dayParts, dayShort, useClub } from "./ui.tsx";
 
 const answers: [RsvpStatus, string][] = [["ja", "Dabei"], ["nein", "Absage"], ["offen", "Unsicher"]];
 
@@ -32,7 +32,7 @@ export function Home({ go }: { go: (tab: string) => void }) {
           <Badge status={s.statuses.find((x) => x.id === me.status_id)} />
           {writer && <button type="button" className="accent" onClick={() => open({ type: "fine" })}>Strafen eintragen</button>}
         </div>
-        <Pins />
+        <Logo />
       </section>
       <div className="grid">
         {admin && (!s.penalties.length || s.members.length < 2 || !s.events.length) && (
@@ -179,7 +179,7 @@ export function Events() {
   const past = s.events.filter((e) => e.starts_at.slice(0, 10) <= today()).reverse();
   return (
     <>
-      <section className="hero flat"><h1>Termine</h1>{writer && <p className="actions"><button type="button" className="accent" onClick={() => open({ type: "event" })}>Neuer Termin</button></p>}</section>
+      <section className="hero flat"><Mark /><h1>Termine</h1>{writer && <p className="actions"><button type="button" className="accent" onClick={() => open({ type: "event" })}>Neuer Termin</button></p>}</section>
       <div className="grid">
         <section><h2>Demnächst</h2>{next.length ? <ul className="events">{next.map((e) => <EventRow key={e.id} ev={e} past={false} />)}</ul> : <p className="hint">Es ist noch kein Termin geplant.</p>}</section>
         <section><h2>Vergangen</h2>{past.length ? <ul className="events">{past.slice(0, limit).map((e) => <EventRow key={e.id} ev={e} past />)}</ul> : <p className="hint">Hier erscheinen vergangene Termine.</p>}
@@ -218,6 +218,7 @@ export function Stats() {
   return (
     <>
       <section className="hero flat">
+        <Mark />
         <h1>Statistik</h1>
         <div className="figures">
           <p className="figure"><strong>{euro(total)}</strong><span>Strafen {year || "insgesamt"}</span></p>
@@ -245,7 +246,7 @@ export function Stats() {
             <Bars bars={kinds.slice(0, allKinds ? undefined : 8)} format={euro} detail={(b) => `${(b as (typeof kinds)[number]).qty}×`} />
             {kinds.length > 8 && <button type="button" className="link" onClick={() => setAllKinds(!allKinds)}>{allKinds ? "Weniger zeigen" : `Alle ${kinds.length} zeigen`}</button>}
           </section>
-          {!!recent.length && <section className="full"><h2>Wer an welchem Abend gesammelt hat</h2><p className="hint">Strafen in Euro. Je dunkler, desto teurer. × bedeutet gefehlt.</p>
+          {!!recent.length && <section className="full"><h2>Wer an welchem Abend gesammelt hat</h2><p className="hint">Strafen in Euro. Je kräftiger, desto teurer. × bedeutet gefehlt.</p>
             <Heat members={s.members.filter((m) => m.active)} evenings={recent} fines={fines} was={(e, m) => s.rsvps.some((r) => r.event_id === e && r.member_id === m && r.status === "ja")} onPick={(id) => open({ type: "member", id })} /></section>}
           {!!throwers.length && <section className="full"><h2>Kranz und alle Neune</h2><Bars bars={throwers} format={(n) => (n === 1 ? "1 Wurf" : `${n} Würfe`)} onPick={(id) => open({ type: "member", id })} /></section>}
           {!!att.length && <section className="full"><h2>Teilnahme an Kegelabenden</h2>
@@ -264,12 +265,12 @@ export function ClubView({ reload }: { reload: () => void }) {
   const hasOld = [...s.members, ...s.penalties].some((x) => !x.active);
   return (
     <>
-      <section className="hero flat"><h1>{s.club.name}</h1>{admin && <p className="actions"><button type="button" onClick={() => open({ type: "club" })}>Club bearbeiten</button>{s.dev && <button type="button" onClick={() => open({ type: "dev" })}>Entwicklerbereich</button>}</p>}</section>
+      <section className="hero flat"><Mark /><h1>{s.club.name}</h1>{admin && <p className="actions"><button type="button" onClick={() => open({ type: "club" })}>Club bearbeiten</button>{s.dev && <button type="button" onClick={() => open({ type: "dev" })}>Entwicklerbereich</button>}</p>}</section>
       <div className="grid">
         <section>
           <h2>Mitglieder</h2>
           <ul className="rows">{members.map((m) => <li key={m.id} className={m.active ? "" : "off"}>
-            <button type="button" onClick={() => open({ type: "member", id: m.id })}><b>{m.name}</b>{m.active ? <Badge status={s.statuses.find((x) => x.id === m.status_id)} /> : <span>Ehemalig</span>}</button>
+            <button type="button" onClick={() => open({ type: "member", id: m.id })}><span className="names"><b>{m.name}</b>{m.real_name && <small>{m.real_name}</small>}</span>{m.active ? <Badge status={s.statuses.find((x) => x.id === m.status_id)} /> : <span>Ehemalig</span>}</button>
             {admin && (s.dev || m.id === me.id || m.role !== "admin") && <button type="button" className="quiet" aria-label={`${m.name} verwalten`} onClick={() => open({ type: "editMember", id: m.id })}>Verwalten</button>}
           </li>)}</ul>
           {admin && <button type="button" onClick={() => open({ type: "editMember" })}>Mitglied hinzufügen</button>}

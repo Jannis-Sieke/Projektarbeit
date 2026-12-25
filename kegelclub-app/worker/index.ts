@@ -133,7 +133,7 @@ async function handle(req: Request, env: Env): Promise<Response> {
     case "GET state": {
       const r = await db.batch<any>([
         db.prepare("SELECT name, dues_cents, owner_id, info, dev_hash IS NOT NULL AS has_dev FROM club"),
-        db.prepare("SELECT id, name, role, active, joined, status_id FROM members ORDER BY name COLLATE NOCASE"),
+        db.prepare("SELECT id, name, real_name, role, active, joined, status_id FROM members ORDER BY name COLLATE NOCASE"),
         db.prepare("SELECT * FROM penalties ORDER BY rowid"),
         db.prepare("SELECT * FROM events ORDER BY starts_at"),
         db.prepare("SELECT * FROM rsvps"),
@@ -215,9 +215,9 @@ async function handle(req: Request, env: Env): Promise<Response> {
       await guard(memberId);
       // Rechte und Status stehen hier bewusst nicht: die ändert nur "PUT roles".
       await db.prepare(
-        `INSERT INTO members (id, name, role, active, joined) VALUES (?, ?, 'mitglied', ?, ?)
-         ON CONFLICT (id) DO UPDATE SET name = excluded.name, active = excluded.active, joined = excluded.joined`,
-      ).bind(memberId, str(b, "name", 40), active, when(b, "joined", false)).run();
+        `INSERT INTO members (id, name, real_name, role, active, joined) VALUES (?, ?, ?, 'mitglied', ?, ?)
+         ON CONFLICT (id) DO UPDATE SET name = excluded.name, real_name = excluded.real_name, active = excluded.active, joined = excluded.joined`,
+      ).bind(memberId, str(b, "name", 40), str(b, "real_name", 60, true), active, when(b, "joined", false)).run();
       return json({ ok: true });
     }
     case "POST members/code": {
@@ -314,16 +314,16 @@ async function handle(req: Request, env: Env): Promise<Response> {
       const statuses = list("statuses").map((x) => ({ id: id(x.id), name: str(x, "name", 30), color: int(x, "color", 0, 5) }));
       const penalties = list("penalties").map((x) => ({ id: id(x.id), name: str(x, "name"), cents: int(x, "cents", 1, 1_000_000), scope: oneOf(x, "scope", SCOPES) }));
       const members = list("members").map((x) => ({
-        id: id(x.id), name: str(x, "name", 40), role: oneOf(x, "role", ROLES), status_id: optId(x.status_id), joined: when(x, "joined", false), owner: x.owner === true,
+        id: id(x.id), name: str(x, "name", 40), real_name: str(x, "real_name", 60, true), role: oneOf(x, "role", ROLES), status_id: optId(x.status_id), joined: when(x, "joined", false), owner: x.owner === true,
       }));
       const mine = members.find((m) => m.owner);
       await db.batch([
         db.prepare("UPDATE club SET name = ?, dues_cents = ?, info = ?").bind(str(b, "name"), int(b, "dues_cents", 0, 1_000_000), str(b, "info", 4000, true)),
         db.prepare("INSERT INTO statuses SELECT value ->> 'id', value ->> 'name', value ->> 'color' FROM json_each(?) WHERE true ON CONFLICT DO NOTHING").bind(JSON.stringify(statuses)),
         db.prepare("INSERT INTO penalties (id, name, cents, scope) SELECT value ->> 'id', value ->> 'name', value ->> 'cents', value ->> 'scope' FROM json_each(?) WHERE true ON CONFLICT DO NOTHING").bind(JSON.stringify(penalties)),
-        db.prepare("INSERT INTO members (id, name, role, status_id, joined) SELECT value ->> 'id', value ->> 'name', value ->> 'role', value ->> 'status_id', value ->> 'joined' FROM json_each(?) WHERE true ON CONFLICT DO NOTHING")
+        db.prepare("INSERT INTO members (id, name, real_name, role, status_id, joined) SELECT value ->> 'id', value ->> 'name', value ->> 'real_name', value ->> 'role', value ->> 'status_id', value ->> 'joined' FROM json_each(?) WHERE true ON CONFLICT DO NOTHING")
           .bind(JSON.stringify(members.filter((m) => !m.owner))),
-        db.prepare("UPDATE members SET status_id = coalesce(?, status_id), joined = coalesce(?, joined) WHERE id = ?").bind(mine?.status_id ?? null, mine?.joined ?? null, me.id),
+        db.prepare("UPDATE members SET real_name = coalesce(?, real_name), status_id = coalesce(?, status_id), joined = coalesce(?, joined) WHERE id = ?").bind(mine?.real_name ?? null, mine?.status_id ?? null, mine?.joined ?? null, me.id),
       ]);
       return json({ ok: true });
     }

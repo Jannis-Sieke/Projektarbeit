@@ -11,7 +11,7 @@ const sample: ClubFile = {
   penalties: ([["Gossenball", 50, "einer"], ["Klingeln", 100, "einer"], ["Zu spät", 200, "einer"], ["Kranzwurf", 500, "andere"], ["Unentschuldigtes Fehlen", 2000, "einer"]] as const)
     .map(([name, cents, scope], i) => ({ id: `p${i}`, name, cents, scope, active: 1 })),
   members: ["Andrea", "Bernd", "Claudia", "Dieter", "Frank", "Heike", "Jörg", "Kalle"].map((name, i) => ({
-    id: `m${i}`, name, role: i ? "mitglied" : "admin", active: 1, joined: "2024-01-01", status_id: i ? "mitglied" : "vorstand", owner: !i })),
+    id: `m${i}`, name, real_name: "", role: i ? "mitglied" : "admin", active: 1, joined: "2024-01-01", status_id: i ? "mitglied" : "vorstand", owner: !i })),
 };
 const files = import.meta.glob<ClubFile>("../club.local.json", { eager: true, import: "default" });
 const club = Object.values(files)[0] ?? sample;
@@ -23,7 +23,7 @@ const owner = club.members.find((m) => m.owner)!.id;
 const viewer = club.members.find((m) => m.role === "mitglied")!.id;
 
 function build(): State {
-  const members = club.members.map(({ owner: _, ...m }) => ({ ...m, active: 1 }));
+  const members = club.members.map(({ owner: _, ...m }) => ({ ...m, active: 1 })).sort((a, b) => a.name.localeCompare(b.name, "de"));
   const penalties = club.penalties.map((p) => ({ ...p, active: 1 }));
   const s: State = { me: owner, dev: "neu", club: { name: club.name, dues_cents: club.dues_cents, owner_id: owner, info: club.info }, statuses: club.statuses, members, penalties, events: [], rsvps: [], entries: [] };
   let n = 0;

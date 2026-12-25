@@ -7,7 +7,11 @@ export type Scope = "einer" | "andere" | "alle";
 
 export interface Club { name: string; dues_cents: number; owner_id: string; info: string }
 export interface Status { id: string; name: string; color: number }
-export interface Member { id: string; name: string; role: Role; active: number; joined: string; status_id: string | null }
+export interface Member {
+  id: string;
+  /** Clubname, wird überall angezeigt. */
+  name: string;
+  real_name: string; role: Role; active: number; joined: string; status_id: string | null }
 export interface Penalty { id: string; name: string; cents: number; active: number; scope: Scope }
 export interface ClubEvent {
   id: string; title: string; kind: EventKind; starts_at: string;

@@ -93,7 +93,7 @@ export function DevSheet({ onClose }: { onClose: () => void }) {
         <p className="hint">Der Status ist der sichtbare Titel. Die Rechte bestimmen, was jemand in der App darf.</p>
         <ul className="players">{s.members.filter((m) => m.active).map((m) => (
           <li key={m.id}>
-            <b>{m.name}</b>
+            <span className="names"><b>{m.name}</b>{m.real_name && <small>{m.real_name}</small>}</span>
             <select aria-label={`Status von ${m.name}`} value={m.status_id ?? ""} onChange={(e) => save("PUT", `roles/${m.id}`, { role: m.role, status_id: e.target.value || null }, `${m.name}: Status geändert`)}>
               <option value="">Ohne Status</option>{s.statuses.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}
             </select>

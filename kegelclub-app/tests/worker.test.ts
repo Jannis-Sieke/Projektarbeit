@@ -11,7 +11,7 @@ beforeAll(async () => {
   const proxy = await getPlatformProxy<Env>({ persist: false });
   env = { DB: proxy.env.DB, SETUP_KEY: "geheim" };
   dispose = proxy.dispose;
-  const sql = ["0001_start", "0002_entwickler_status"].map((f) => readFileSync(`migrations/${f}.sql`, "utf8")).join("\n").replace(/^\s*--.*$/gm, "");
+  const sql = ["0001_start", "0002_entwickler_status", "0003_buergerlicher_name"].map((f) => readFileSync(`migrations/${f}.sql`, "utf8")).join("\n").replace(/^\s*--.*$/gm, "");
   await env.DB.batch(sql.split(";").filter((s) => s.trim()).map((s) => env.DB.prepare(s)));
 });
 afterAll(() => dispose());
@@ -23,7 +23,7 @@ async function call(cookie: string, method: string, path: string, body?: unknown
   return { status: res.status, cookie: res.headers.get("set-cookie")?.split(";")[0] ?? "", data: (await res.json()) as any };
 }
 const state = async (c: string) => (await call(c, "GET", "state")).data as State;
-const member = (name: string, active = 1) => ({ name, active, joined: "2026-01-01" });
+const member = (name: string, active = 1) => ({ name, real_name: `${name} Muster`, active, joined: "2026-01-01" });
 const fine = (id: string, x = {}) => ({ id, kind: "strafe", member_id: "bernd", event_id: null, penalty_id: null, label: "Pudel", qty: 1, cents: 50, date: "2026-03-01", ...x });
 let admin = "", writer = "", bernd = "";
 
@@ -128,12 +128,12 @@ test("Import legt Clubdaten an, ist wiederholbar und lässt den Besitzer bestehe
   const file = {
     name: "Importclub", dues_cents: 2000, info: "Beginn: 16 Uhr", statuses: [{ id: "s1", name: "Architekt", color: 2 }],
     penalties: [{ id: "p1", name: "Kranz", cents: 500, scope: "andere" }],
-    members: [{ id: "x1", name: "Ich", role: "admin", status_id: "s1", joined: "2024-10-01", owner: true }, { id: "x2", name: "Gerd", role: "mitglied", status_id: null, joined: "2024-10-01" }],
+    members: [{ id: "x1", name: "Ich", real_name: "Ich Selbst", role: "admin", status_id: "s1", joined: "2024-10-01", owner: true }, { id: "x2", name: "Gerd", real_name: "Gerd Muster", role: "mitglied", status_id: null, joined: "2024-10-01" }],
   };
   for (let i = 0; i < 2; i++) expect((await call(admin, "POST", "import", file)).status).toBe(200);
   const s = await state(admin);
   expect(s.club).toMatchObject({ name: "Importclub", dues_cents: 2000, info: "Beginn: 16 Uhr", owner_id: s.me });
-  expect(s.members.find((m) => m.id === s.me)).toMatchObject({ name: "Anna", status_id: "s1" });
+  expect(s.members.find((m) => m.id === s.me)).toMatchObject({ name: "Anna", real_name: "Ich Selbst", status_id: "s1" });
   expect(s.members.map((m) => m.id)).toContain("x2");
   expect(s.members.map((m) => m.id)).not.toContain("x1");
   expect((await call(writer, "POST", "import", file)).status).toBe(403);
