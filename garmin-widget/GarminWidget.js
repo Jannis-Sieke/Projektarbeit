@@ -611,8 +611,8 @@ const PAGE_CSS = `
 html{background:var(--bottom)}
 body{margin:0;min-height:100vh;color:#fff;background:linear-gradient(var(--top),var(--bottom)) fixed;
   font:16px/1.4 -apple-system,system-ui,sans-serif;-webkit-text-size-adjust:100%}
-/* oben Platz für die schwebenden Knöpfe von Scriptable (Schließen, Teilen) */
-main{max-width:560px;margin:auto;padding:max(104px,calc(env(safe-area-inset-top) + 60px)) 16px calc(96px + env(safe-area-inset-bottom))}
+/* oben Platz für die schwebenden Knöpfe von Scriptable, safe-area-inset-top enthält sie bereits */
+main{max-width:560px;margin:auto;padding:max(93px,calc(env(safe-area-inset-top) - 8px)) 16px calc(96px + env(safe-area-inset-bottom))}
 header{display:flex;align-items:center;gap:4px;color:var(--muted);font-size:14px}
 #state{flex:1}
 header button{min-width:44px;height:44px;border:0;background:none;color:#fff;padding:0}
