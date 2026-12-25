@@ -67,12 +67,12 @@ export function ProfileSheet({ welcome, onClose }: { welcome?: boolean; onClose:
   const run = (f: () => Promise<unknown>) => f().then(() => setError(""), (e: Error) => setError(e.message));
   return (
     <Dialog title={welcome ? `Willkommen, ${me.name}` : "Dein Profil"} onClose={onClose}>
-      {welcome && <p>Schön, dass du bei {s.club.name} dabei bist. Mit einem Bild erkennen dich die anderen schneller. Alles hier ist freiwillig und lässt sich später ändern.</p>}
+      {welcome && <p>Schön, dass du bei {s.club.name} dabei bist. Wenn du magst, füge noch ein Foto hinzu. Das geht auch später.</p>}
       <PhotoPicker id={me.id} />
-      <Form label={welcome ? "Speichern und loslegen" : "Speichern"} onSubmit={async () => { if (await save("PUT", "profile", { birthday, email }, "Profil gespeichert")) onClose(); }}>
+      {welcome ? <button type="button" className="primary wide" onClick={onClose}>Los geht's</button> : <Form label="Speichern" onSubmit={async () => { if (await save("PUT", "profile", { birthday, email }, "Profil gespeichert")) onClose(); }}>
         <Field label="Geburtstag" hint="Alle im Club sehen ihn."><input id="me-birthday" type="date" max={today()} value={birthday} onChange={(e) => setBirthday(e.target.value)} /></Field>
         <Field label="E-Mail" hint="Sichtbar nur für Admins und dich."><input id="me-email" type="email" maxLength={120} value={email} onChange={(e) => setEmail(e.target.value)} /></Field>
-      </Form>
+      </Form>}
       {!welcome && <><h3>Weiteres Gerät</h3>
         {code ? <><p className="code">{code}</p><p className="hint">Gib diesen Code auf dem anderen Gerät ein. Er wird nur jetzt angezeigt, behalte ihn für dich.</p></>
           : <><p className="hint">Mit einem eigenen Code meldest du dich auch auf dem Computer an. Ein neuer Code meldet deine anderen Geräte ab.</p>

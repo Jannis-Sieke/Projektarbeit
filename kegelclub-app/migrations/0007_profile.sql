@@ -8,7 +8,3 @@ CREATE TABLE photos (
   member_id TEXT PRIMARY KEY REFERENCES members (id),
   data TEXT NOT NULL
 );
-CREATE TABLE scores (
-  member_id TEXT PRIMARY KEY REFERENCES members (id),
-  best INTEGER NOT NULL
-);

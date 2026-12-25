@@ -46,8 +46,8 @@ export function Count({ id, value, format }: { id: string; value: number; format
   return <>{format(now)}</>;
 }
 
-export const pinShape = "M10 1c2.600 0 4 2 4 4.500 0 2.500-1.400 4-1.400 6.500 0 4.500 4.400 8 4.400 16 0 6-1.800 11-3 14.500H6C4.800 39 3 34 3 28c0-8 4.400-11.500 4.400-16C7.400 9.500 6 8 6 5.500 6 3 7.400 1 10 1Z";
-const Pin = () => <svg viewBox="0 0 20 44" aria-hidden="true"><path d={pinShape} /><path className="ring" d="M7.300 10.500h5.400M7.200 13.500h5.600" /></svg>;
+const shape = "M10 1c2.600 0 4 2 4 4.500 0 2.500-1.400 4-1.400 6.500 0 4.500 4.400 8 4.400 16 0 6-1.800 11-3 14.500H6C4.800 39 3 34 3 28c0-8 4.400-11.500 4.400-16C7.400 9.500 6 8 6 5.500 6 3 7.400 1 10 1Z";
+const Pin = () => <svg viewBox="0 0 20 44" aria-hidden="true"><path d={shape} /><path className="ring" d="M7.300 10.500h5.400M7.200 13.500h5.600" /></svg>;
 
 /** Ein Kegel je Mitglied: Wer zusagt, lässt einen aufleuchten. */
 export function PinRow({ yes, total }: { yes: number; total: number }) {

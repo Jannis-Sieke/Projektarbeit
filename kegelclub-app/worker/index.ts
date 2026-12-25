@@ -180,16 +180,15 @@ async function handle(req: Request, env: Env): Promise<Response> {
         db.prepare("SELECT * FROM rsvps"),
         db.prepare("SELECT id, kind, member_id, event_id, penalty_id, label, qty, cents, date, created_by, cause_id, group_id FROM entries WHERE voided_at IS NULL ORDER BY date DESC, created_at DESC, rowid DESC"),
         db.prepare("SELECT * FROM statuses ORDER BY rowid"),
-        db.prepare("SELECT member_id, best FROM scores ORDER BY best DESC"),
       ]);
-      const [club, members, penalties, events, rsvps, entries, statuses, scores] = r.map((x) => x.results);
+      const [club, members, penalties, events, rsvps, entries, statuses] = r.map((x) => x.results);
       for (const m of members!) {
         m.status_ids = JSON.parse(m.status_ids);
         if (me.role !== "admin" && m.id !== me.id) m.email = "";
       }
       const { has_dev, ...info } = club![0];
       const devState = !isOwner ? null : !has_dev ? "neu" : me.dev_until < Date.now() ? "zu" : "offen";
-      return json({ me: me.id, dev: devState, statuses, club: info, members, penalties, events, rsvps, entries, scores });
+      return json({ me: me.id, dev: devState, statuses, club: info, members, penalties, events, rsvps, entries });
     }
 
     // --- Eigenes Profil ---
@@ -215,9 +214,6 @@ async function handle(req: Request, env: Env): Promise<Response> {
     }
     case "PUT profile":
       await db.prepare("UPDATE members SET birthday = ?, email = ? WHERE id = ?").bind(born(b), mail(b), me.id).run();
-      return json({ ok: true });
-    case "PUT score":
-      await db.prepare("INSERT INTO scores VALUES (?, ?) ON CONFLICT (member_id) DO UPDATE SET best = max(best, excluded.best)").bind(me.id, int(b, "points", 1, 90)).run();
       return json({ ok: true });
     case "POST leave": case "POST members/release": {
       // Gibt ein Profil wieder zur Auswahl frei, etwa wenn sich jemand vertippt hat.

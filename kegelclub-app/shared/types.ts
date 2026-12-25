@@ -36,6 +36,4 @@ export interface State {
   statuses: Status[];
   me: string; club: Club; members: Member[]; penalties: Penalty[];
   events: ClubEvent[]; rsvps: Rsvp[]; entries: Entry[];
-  /** Bestleistung je Mitglied im Kegelspiel. */
-  scores: { member_id: string; best: number }[];
 }

@@ -11,7 +11,7 @@ beforeAll(async () => {
   const proxy = await getPlatformProxy<Env>({ persist: false });
   env = { DB: proxy.env.DB, SETUP_KEY: "geheim" };
   dispose = proxy.dispose;
-  const sql = ["0001_start", "0002_entwickler_status", "0003_buergerlicher_name", "0004_mehrere_status", "0005_strafenzettel", "0006_geburtstag_email", "0007_profile_und_spiel"].map((f) => readFileSync(`migrations/${f}.sql`, "utf8")).join("\n").replace(/^\s*--.*$/gm, "");
+  const sql = ["0001_start", "0002_entwickler_status", "0003_buergerlicher_name", "0004_mehrere_status", "0005_strafenzettel", "0006_geburtstag_email", "0007_profile"].map((f) => readFileSync(`migrations/${f}.sql`, "utf8")).join("\n").replace(/^\s*--.*$/gm, "");
   await env.DB.batch(sql.split(";").filter((s) => s.trim()).map((s) => env.DB.prepare(s)));
 });
 afterAll(() => dispose());
@@ -197,7 +197,7 @@ test("Club-Link: Profil einmal auswählen, danach ist es belegt", async () => {
   expect((await call("", "POST", "join", { code, member_id: "emil" })).status).toBe(409);
 });
 
-test("Profilbild, eigene Angaben und Bestleistung", async () => {
+test("Profilbild und eigene Angaben", async () => {
   const data = "data:image/jpeg;base64,/9j/4AAQSkZJRg==";
   expect((await call(bernd, "PUT", "photo/bernd", { data })).status).toBe(200);
   expect((await call(bernd, "PUT", "photo/kasse", { data })).status).toBe(403);
@@ -211,9 +211,6 @@ test("Profilbild, eigene Angaben und Bestleistung", async () => {
   expect((await get(writer)).status).toBe(404);
   await call(bernd, "PUT", "profile", { birthday: "2001-01-02", email: "neu@club.test" });
   expect((await state(bernd)).members.find((m) => m.id === "bernd")).toMatchObject({ birthday: "2001-01-02", email: "neu@club.test", role: "mitglied" });
-  for (const points of [40, 30]) await call(bernd, "PUT", "score", { points });
-  expect((await state(bernd)).scores).toEqual([{ member_id: "bernd", best: 40 }]);
-  expect((await call(bernd, "PUT", "score", { points: 91 })).status).toBe(400);
 });
 
 test("Admin kann sich nicht aussperren, Ehemalige verlieren den Zugang", async () => {
