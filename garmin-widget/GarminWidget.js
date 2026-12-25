@@ -1,10 +1,10 @@
-// Garmin Tagesaktivität: Homescreen-Widget für Scriptable (iOS)
+// Garmin Tagesaktivität: Homescreen-Widget und Dashboard für Scriptable (iOS)
 //
 // Quelle: Garmin Connect Personal API (nur lesend, nur eigene Daten).
 // Der API-Schlüssel wird beim ersten Start abgefragt und liegt danach im
 // iOS-Schlüsselbund. Er gehört NICHT in diese Datei.
 
-// Design des Widgets: "schwarz" oder "blau"
+// Design von Widget und Dashboard: "schwarz" oder "blau"
 const DESIGN = "schwarz";
 
 // Kalorien: "aktiv" (ohne Grundumsatz) oder "gesamt"
@@ -18,14 +18,23 @@ const SUMMARY_V2_PATH = "/usersummary-service/v2/dailysummaries"; // Ausweichweg
 const KEY_API = "garminWidget.apiKey";
 const KEY_TOKEN = "garminWidget.token";
 const KEY_CACHE = "garminWidget.cache";
+const KEY_DASHBOARD = "garminWidget.dashboard";
+const ALL_KEYS = [KEY_API, KEY_TOKEN, KEY_CACHE, KEY_DASHBOARD];
+
+const SLEEP_PATH = "/sleep-service/sleep/dailySleepSummariesByDate";
+const HRV_PATH = "/hrv-service/hrv/daily";
+const ACTIVITIES_PATH = "/activitylist-service/activities/search/activities";
 
 const TOKEN_MAX_AGE_MS = 22 * 60 * 60 * 1000; // Garmin: höchstens 24 Stunden gültig
-const REFRESH_MINUTES = 20; // Wunsch an iOS, keine Garantie
+// Wunsch an iOS, keine Garantie. iOS erlaubt nur eine begrenzte Zahl pro Tag,
+// deshalb nachts seltener: das spart Aktualisierungen für den Tag.
+const REFRESH_MINUTES = 5;
+const REFRESH_MINUTES_NIGHT = 60; // 0 bis 6 Uhr
 const DEFAULT_STEP_GOAL = 10000; // nur falls Garmin kein Ziel liefert
 
 const DESIGNS = {
-  schwarz: { bgTop: "#1F1F1F", bgBottom: "#0C0C0C", muted: "#A1A1A6", track: "#3A3A3C" },
-  blau: { bgTop: "#14213A", bgBottom: "#0B1220", muted: "#A9B6CC", track: "#2A3956" },
+  schwarz: { card: "#1C1C1E", bgTop: "#1F1F1F", bgBottom: "#0C0C0C", muted: "#A1A1A6", track: "#3A3A3C" },
+  blau: { card: "#16243F", bgTop: "#14213A", bgBottom: "#0B1220", muted: "#A9B6CC", track: "#2A3956" },
 };
 const design = DESIGNS[DESIGN] || DESIGNS.schwarz;
 
@@ -37,8 +46,7 @@ const COLOR = {
   track: new Color(design.track),
   steps: new Color("#3DD6C3"),
   calories: new Color("#FF9F5A"),
-  minutes: new Color("#FF7A95"),
-  active: new Color("#7FB2FF"),
+  minutes: new Color("#FFD60A"),
 };
 
 // ---------- Daten ----------
@@ -62,8 +70,10 @@ function pad(n) {
   return String(n).padStart(2, "0");
 }
 
-function todayString() {
+// Lokales Datum als JJJJ-MM-TT, um offset Tage verschoben
+function dateString(offset = 0) {
   const d = new Date();
+  d.setDate(d.getDate() + offset);
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
 }
 
@@ -138,7 +148,7 @@ async function getJSON(path) {
   }
 }
 
-// Zweite Garmin-Abfrage mit denselben Werten, aber ohne aktive Zeit
+// Zweite Garmin-Abfrage mit denselben Werten
 async function fetchSummaryV2(date) {
   const list = (await getJSON(`${SUMMARY_V2_PATH}?startDate=${date}&endDate=${date}`)).data || [];
   const day = list.find((d) => d.calendarDate === date) || {};
@@ -182,14 +192,13 @@ function toMetrics(raw, date) {
     activeCalories: sum(raw.activeKilocalories),
     // Garmin zählt intensive Minuten doppelt
     minutes: sum(moderate, typeof vigorous === "number" ? vigorous * 2 : null),
-    activeSeconds: sum(raw.activeSeconds, raw.highlyActiveSeconds),
     asOf: time ? time[1] : null,
   };
 }
 
 // Liefert { metrics, error }. Bei Fehlern: letzter Stand von HEUTE, nie von gestern.
 async function loadMetrics() {
-  const date = todayString();
+  const date = dateString();
   try {
     const metrics = toMetrics(await fetchSummary(date), date);
     Keychain.set(KEY_CACHE, JSON.stringify(metrics));
@@ -200,21 +209,197 @@ async function loadMetrics() {
       cached = JSON.parse(readKeychain(KEY_CACHE) || "null");
     } catch (ignored) {}
     const metrics = cached && cached.date === date ? cached : null;
-    return { metrics, error: e.message || "Unbekannter Fehler" };
+    return { metrics, error: e.message || "Unbekannter Fehler", status: e.status };
   }
 }
 
-// ---------- Anzeige ----------
+// ---------- Daten für das Dashboard ----------
+
+// Garmin liefert Listen teils direkt, teils in einem Objekt verpackt
+function listFrom(raw) {
+  if (Array.isArray(raw)) return raw;
+  return Object.values(raw || {}).find(Array.isArray) || [];
+}
+
+// Erster echter Zahlenwert, sonst null
+function num(...values) {
+  const v = values.find((x) => typeof x === "number" && isFinite(x));
+  return v === undefined ? null : v;
+}
+
+// Einträge kamen an, aber kein einziger war lesbar: melden statt "keine Daten" zeigen
+function readable(list, parsed) {
+  if (list.length && !parsed.length) throw new GarminError("Unbekanntes Format, bitte Diagnose nutzen");
+  return parsed;
+}
+
+const byDate = (a, b) => (a.date < b.date ? -1 : 1);
+
+async function fetchSteps() {
+  const list = listFrom(await getJSON(`${SUMMARY_V2_PATH}?startDate=${dateString(-6)}&endDate=${dateString()}`));
+  const days = list.map((d) => {
+    const steps = (d.movement || {}).steps || {};
+    return { date: d.calendarDate, steps: num(steps.value), goal: num(steps.goal) };
+  });
+  return readable(list, days.filter((d) => d.date && d.steps !== null)).sort(byDate);
+}
+
+async function fetchSleep() {
+  const list = listFrom(await getJSON(`${SLEEP_PATH}?startDate=${dateString(-27)}&endDate=${dateString()}`));
+  const nights = list.map((entry) => {
+    const s = entry.dailySleepDTO || entry;
+    const overall = (s.sleepScores || {}).overall;
+    const deep = num(s.deepSleepSeconds);
+    const light = num(s.lightSleepSeconds);
+    const rem = num(s.remSleepSeconds);
+    return {
+      date: s.calendarDate,
+      total: num(s.sleepTimeSeconds, sum(deep, light, rem)),
+      deep,
+      light,
+      rem,
+      awake: num(s.awakeSleepSeconds),
+      score: num((overall || {}).value, overall, s.overallSleepScore, s.sleepScore),
+    };
+  });
+  return readable(list, nights.filter((n) => n.date && n.total > 0)).sort(byDate);
+}
+
+async function fetchHrv() {
+  const list = listFrom(await getJSON(`${HRV_PATH}/${dateString(-27)}/${dateString()}`));
+  const nights = list.map((h) => ({
+    date: h.calendarDate,
+    value: num(h.lastNightAvg),
+    week: num(h.weeklyAvg),
+    low: num((h.baseline || {}).balancedLow),
+    high: num((h.baseline || {}).balancedUpper),
+    status: h.status || null,
+  }));
+  // Nächte ohne Messwert sind normal und kein Formatfehler
+  if (!list.some((h) => "lastNightAvg" in h)) return readable(list, []);
+  return nights.filter((n) => n.date && n.value !== null).sort(byDate);
+}
+
+// Montag der laufenden Woche, als Abstand zu heute in Tagen
+function mondayOffset() {
+  return -((new Date().getDay() + 6) % 7);
+}
+
+async function fetchWorkouts() {
+  const start = dateString(mondayOffset() - 21);
+  const size = 20;
+  const list = [];
+  for (let page = 0; page < 10; page++) {
+    const part = listFrom(
+      await getJSON(
+        `${ACTIVITIES_PATH}?start=${page * size}&limit=${size}&startDate=${start}&endDate=${dateString()}`
+      )
+    );
+    list.push(...part);
+    if (part.length < size) break;
+  }
+  const workouts = list.map((a) => ({
+    start: String(a.startTimeLocal || "").replace(" ", "T").slice(0, 16),
+    name: a.activityName || null,
+    type: (a.activityType || {}).typeKey || (typeof a.activityType === "string" ? a.activityType : null),
+    seconds: num(a.duration),
+    meters: num(a.distance),
+    hr: num(a.averageHR),
+    calories: num(a.calories),
+  }));
+  return readable(list, workouts.filter((w) => w.start && w.seconds !== null)).sort((a, b) =>
+    a.start < b.start ? 1 : -1
+  );
+}
+
+async function fetchToday() {
+  const { metrics, error, status } = await loadMetrics();
+  if (error) throw new GarminError(error, status);
+  return metrics;
+}
+
+const SECTIONS = {
+  today: fetchToday,
+  steps: fetchSteps,
+  sleep: fetchSleep,
+  hrv: fetchHrv,
+  workouts: fetchWorkouts,
+};
+
+function savedDashboard() {
+  try {
+    return JSON.parse(readKeychain(KEY_DASHBOARD) || "{}") || {};
+  } catch (e) {
+    return {};
+  }
+}
+
+// Jeder Bereich lädt für sich. Fällt einer aus, bleibt sein letzter Stand mit Hinweis stehen.
+async function loadDashboard() {
+  const old = savedDashboard();
+  const next = {};
+  try {
+    await getToken(false); // einmal vorab, damit nicht jeder Bereich eigens anmeldet
+  } catch (e) {
+    Object.keys(SECTIONS).forEach((k) => (next[k] = { ...old[k], error: e.message }));
+    return { sections: next, keyProblem: e.status === 401 || e.status === 403 };
+  }
+  await Promise.all(
+    Object.entries(SECTIONS).map(async ([k, fetchSection]) => {
+      try {
+        next[k] = { data: await fetchSection(), at: Date.now() };
+      } catch (e) {
+        next[k] = { ...old[k], error: e.message || "Unbekannter Fehler" };
+      }
+    })
+  );
+  const save = {};
+  Object.keys(next).forEach((k) => {
+    if (next[k].data) save[k] = { data: next[k].data, at: next[k].at };
+  });
+  Keychain.set(KEY_DASHBOARD, JSON.stringify(save));
+  return { sections: next, keyProblem: false };
+}
+
+// Nur Feldnamen und Datentypen, keine Messwerte
+function shape(value, depth = 0) {
+  if (Array.isArray(value)) return value.length ? [shape(value[0], depth + 1)] : [];
+  if (value === null || typeof value !== "object") return value === null ? "null" : typeof value;
+  if (depth > 4) return "object";
+  const out = {};
+  Object.keys(value).forEach((k) => (out[/^\d/.test(k) ? "<Wert>" : k] = shape(value[k], depth + 1)));
+  return out;
+}
+
+async function diagnose() {
+  const today = dateString();
+  const paths = {
+    Schritte: `${SUMMARY_V2_PATH}?startDate=${dateString(-1)}&endDate=${today}`,
+    Schlaf: `${SLEEP_PATH}?startDate=${dateString(-6)}&endDate=${today}`,
+    HRV: `${HRV_PATH}/${dateString(-6)}/${today}`,
+    Workouts: `${ACTIVITIES_PATH}?start=0&limit=1`,
+  };
+  const report = {};
+  for (const [name, path] of Object.entries(paths)) {
+    try {
+      report[name] = shape(await getJSON(path));
+    } catch (e) {
+      report[name] = e.message;
+    }
+  }
+  Pasteboard.copyString(JSON.stringify(report, null, 1));
+  const a = new Alert();
+  a.title = "Diagnose kopiert";
+  a.message = "In der Zwischenablage liegen nur Feldnamen und Fehlermeldungen, keine Messwerte und kein Schlüssel.";
+  a.addAction("OK");
+  await a.presentAlert();
+}
+
+// ---------- Anzeige im Widget ----------
 
 function formatNumber(n) {
   if (n === null) return "–";
   return String(Math.round(n)).replace(/\B(?=(\d{3})+(?!\d))/g, ".");
-}
-
-function formatDuration(seconds) {
-  if (seconds === null) return "–";
-  const min = Math.floor(seconds / 60);
-  return `${Math.floor(min / 60)}:${pad(min % 60)}`;
 }
 
 function addText(stack, value, font, color) {
@@ -289,8 +474,7 @@ function rowsFor(m) {
   const calories = (total ? m.calories : m.activeCalories) ?? null;
   return [
     { icon: "flame.fill", color: COLOR.calories, label: total ? "Kalorien" : "Aktivkalorien", value: formatNumber(calories), unit: "kcal" },
-    { icon: "heart.fill", color: COLOR.minutes, label: "Training", value: formatNumber(m.minutes), unit: "Min" },
-    { icon: "clock.fill", color: COLOR.active, label: "Aktive Zeit", value: formatDuration(m.activeSeconds), unit: "Std" },
+    { icon: "stopwatch.fill", color: COLOR.minutes, label: "Training", value: formatNumber(m.minutes), unit: "Min" },
   ];
 }
 
@@ -384,7 +568,9 @@ function buildWidget(result, family) {
   bg.locations = [0, 1];
   w.backgroundGradient = bg;
   w.setPadding(14, 16, 14, 16);
-  w.refreshAfterDate = new Date(Date.now() + REFRESH_MINUTES * 60 * 1000);
+  const minutes = new Date().getHours() < 6 ? REFRESH_MINUTES_NIGHT : REFRESH_MINUTES;
+  w.refreshAfterDate = new Date(Date.now() + minutes * 60 * 1000);
+  w.url = URLScheme.forRunningScript(); // Antippen öffnet das Dashboard
 
   const { metrics, error } = result;
   if (!metrics) {
@@ -403,6 +589,358 @@ function buildWidget(result, family) {
   return w;
 }
 
+// ---------- Dashboard ----------
+
+// JSON sicher in ein <script> einbetten
+function embed(value) {
+  return JSON.stringify(value).replace(/</g, "\\u003c");
+}
+
+const PAGE_CSS = `
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html{background:var(--bottom)}
+body{margin:0;min-height:100vh;color:#fff;background:linear-gradient(var(--top),var(--bottom)) fixed;
+  font:16px/1.4 -apple-system,system-ui,sans-serif;-webkit-text-size-adjust:100%}
+main{max-width:560px;margin:auto;padding:16px 16px calc(96px + env(safe-area-inset-bottom))}
+header{display:flex;align-items:center;gap:4px;color:var(--muted);font-size:14px}
+#state{flex:1}
+header button{min-width:44px;height:44px;border:0;background:none;color:#fff;padding:0}
+svg.icon{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round;vertical-align:middle}
+h1{font-size:28px;line-height:1.2;margin:8px 0 20px;letter-spacing:-.02em;text-wrap:balance}
+.card{background:var(--card);border-radius:20px;padding:16px;margin-bottom:12px}
+.card h2{font-size:15px;font-weight:600;margin:0}
+.big{font-size:38px;font-weight:600;letter-spacing:-.03em;line-height:1.15;font-variant-numeric:tabular-nums}
+.big small{font-size:16px;font-weight:400;letter-spacing:0;color:var(--muted)}
+.note{color:var(--muted);font-size:14px;margin:4px 0 0}
+.warn{border:1px solid #d28e05;border-radius:12px;padding:8px 12px;font-size:14px;margin:0 0 12px}
+.pair{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.track{height:8px;border-radius:4px;background:var(--track);margin-top:12px;overflow:hidden}
+.track i{display:block;height:100%;border-radius:4px;background:#00a888}
+.chart{display:block;width:100%;margin-top:8px;touch-action:pan-y}
+.chart text{fill:var(--muted);font-size:11px}
+.hit{fill:transparent}.hit.on{fill:rgba(255,255,255,.09)}
+.read{font-size:14px;min-height:20px;margin:12px 0 0;font-variant-numeric:tabular-nums}
+.legend{display:flex;flex-wrap:wrap;gap:4px 14px;font-size:13px;color:var(--muted);margin-top:8px}
+.legend i{display:inline-block;width:10px;height:10px;border-radius:3px;margin-right:5px}
+details{margin-top:8px;font-size:14px}
+summary{color:var(--muted);padding:10px 0;cursor:pointer}
+table{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}
+th,td{text-align:right;padding:6px 0 6px 6px;border-top:1px solid var(--track);font-weight:400}
+th{color:var(--muted);font-size:13px}
+th:first-child,td:first-child{text-align:left;padding-left:0}
+.item{display:flex;gap:12px;padding:12px 0;border-top:1px solid var(--track)}
+.item:first-of-type{border-top:0}
+.item div:first-child{flex:1;min-width:0;overflow-wrap:anywhere}
+.item div:last-child{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+.item span{display:block;color:var(--muted);font-size:14px}
+nav{position:fixed;left:0;right:0;bottom:0;display:flex;justify-content:center;background:var(--card);
+  border-top:1px solid var(--track);padding-bottom:env(safe-area-inset-bottom)}
+nav button{flex:1;max-width:186px;min-height:58px;border:0;background:none;color:var(--muted);font:inherit;font-size:12px}
+nav button[aria-selected=true]{color:#fff;font-weight:600}
+nav svg.icon{display:block;margin:0 auto 2px}
+button:focus-visible,summary:focus-visible{outline:2px solid #fff;outline-offset:-2px;border-radius:8px}
+`;
+
+// Läuft in der WebView, nicht in Scriptable: hier gibt es nur Browser-Funktionen
+function dashboardPage(state) {
+  const TABS = {
+    today: ["Heute", '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>'],
+    health: ["Gesundheit", '<path d="M20 14.5A8.5 8.5 0 0 1 9.5 4 8.5 8.5 0 1 0 20 14.5z"/>'],
+    workouts: ["Workouts", '<path d="M3 12h4l3-8 4 16 3-8h4"/>'],
+  };
+  const STAGES = [["deep", "Tief", "#3987e5"], ["light", "Leicht", "#199e70"], ["rem", "REM", "#9085e9"]];
+  const HRV_STATUS = { BALANCED: "ausgeglichen", UNBALANCED: "unausgeglichen", LOW: "niedrig", POOR: "schlecht" };
+  const SPORTS = {
+    running: "Laufen", trail_running: "Trailrunning", treadmill_running: "Laufband", cycling: "Radfahren",
+    road_biking: "Rennrad", mountain_biking: "Mountainbike", gravel_cycling: "Gravel", indoor_cycling: "Indoor-Rad",
+    virtual_ride: "Virtuelles Radfahren", lap_swimming: "Bahnschwimmen", open_water_swimming: "Freiwasser",
+    strength_training: "Krafttraining", walking: "Gehen", hiking: "Wandern", yoga: "Yoga", pilates: "Pilates",
+    indoor_cardio: "Cardio", hiit: "HIIT", elliptical: "Crosstrainer", indoor_rowing: "Rudern",
+  };
+  let tab = "today";
+  let charts = [];
+
+  const $ = (id) => document.getElementById(id);
+  const esc = (v) => String(v).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
+  const n = (v, digits = 0) =>
+    v === null || v === undefined
+      ? "–"
+      : v.toLocaleString("de-DE", { minimumFractionDigits: digits, maximumFractionDigits: digits });
+  const hm = (s) => {
+    if (s === null || s === undefined) return "–";
+    const min = Math.round(s / 60);
+    return `${Math.floor(min / 60)}:${String(min % 60).padStart(2, "0")}`;
+  };
+  const icon = (path) => `<svg class="icon" viewBox="0 0 24 24" aria-hidden="true">${path}</svg>`;
+  const mean = (list) => (list.length ? list.reduce((a, b) => a + b, 0) / list.length : null);
+  // Mittags, damit die Zeitumstellung keinen Tag verschiebt
+  const day = (s) => new Date(`${s.slice(0, 10)}T12:00:00`);
+  const iso = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+  const shift = (s, k) => {
+    const d = day(s);
+    d.setDate(d.getDate() + k);
+    return iso(d);
+  };
+  const short = (s) => day(s).toLocaleDateString("de-DE", { day: "numeric", month: "numeric" });
+  const long = (s) => day(s).toLocaleDateString("de-DE", { weekday: "short", day: "numeric", month: "numeric" });
+  const weekday = (s) => day(s).toLocaleDateString("de-DE", { weekday: "short" }).replace(".", "");
+  const lastDays = (k) => Array.from({ length: k }, (_, i) => shift(state.today, i - k + 1));
+
+  function section(key) {
+    const s = state.sections[key] || {};
+    // Tageswerte von gestern nie als heutige zeigen
+    if (key === "today" && s.data && s.data.date !== state.today) return { error: s.error };
+    return s;
+  }
+  const items = (key) => section(key).data || [];
+
+  function warning(...keys) {
+    const errors = [...new Set(keys.map((k) => section(k).error).filter(Boolean))];
+    if (!errors.length) return "";
+    const old = keys.some((k) => section(k).error && section(k).data);
+    return `<p class="warn">${esc(errors.join(" · "))}${old ? ". Du siehst teils ältere Werte." : ""}</p>`;
+  }
+  const empty = (title, key) =>
+    `<section class="card"><h2>${title}</h2><p class="note">${
+      section(key).error ? "Konnte nicht geladen werden." : state.loading ? "Wird geladen …" : "Garmin liefert hierzu keine Daten."
+    }</p></section>`;
+  const table = (head, rows) =>
+    `<details><summary>Werte als Tabelle</summary><table><tr>${head.map((h) => `<th>${h}</th>`).join("")}</tr>${rows
+      .map((r) => `<tr>${r.map((c) => `<td>${c}</td>`).join("")}</tr>`)
+      .join("")}</table></details>`;
+
+  // Rahmen für alle Diagramme: slots Spalten, antippen zeigt den Wert in der Zeile darüber
+  const W = 340, H = 150, LEFT = 30, TOP = 10, BOTTOM = 128;
+  function chart(label, slots, max, min, ticks, draw, xLabel, readout, start) {
+    const step = (W - LEFT) / slots;
+    const x = (i) => LEFT + step * (i + 0.5);
+    const y = (v) => BOTTOM - ((v - min) / (max - min)) * (BOTTOM - TOP);
+    const id = charts.push(readout) - 1;
+    const grid = ticks
+      .map(([v, t]) => `<line x1="${LEFT}" x2="${W}" y1="${y(v)}" y2="${y(v)}" stroke="var(--track)"/><text x="0" y="${y(v) + 4}">${t}</text>`)
+      .join("");
+    let labels = "", hits = "";
+    for (let i = 0; i < slots; i++) {
+      const edge = i === slots - 1 && slots > 7; // schmale letzte Spalte: rechtsbündig statt abgeschnitten
+      labels += `<text x="${edge ? W : x(i)}" y="${H - 4}" text-anchor="${edge ? "end" : "middle"}">${xLabel(i)}</text>`;
+      hits += `<rect class="hit${i === start ? " on" : ""}" data-chart="${id}" data-i="${i}" x="${LEFT + step * i}" y="0" width="${step}" height="${BOTTOM}"/>`;
+    }
+    return `<p class="read" id="read${id}" aria-live="polite">${readout(start)}</p>
+      <svg class="chart" viewBox="0 0 ${W} ${H}" role="img" aria-label="${label}">${grid}${draw(x, y, step)}${labels}${hits}</svg>`;
+  }
+  // Balken mit runder Oberkante, unten gerade
+  function bar(cx, w, top, bottom, color, round = true) {
+    const h = bottom - top;
+    if (h <= 0) return "";
+    const r = round ? Math.min(4, h, w / 2) : 0;
+    return `<path fill="${color}" d="M${cx - w / 2} ${bottom}V${top + r}q0 ${-r} ${r} ${-r}h${w - 2 * r}q${r} 0 ${r} ${r}V${bottom}z"/>`;
+  }
+
+  function todayView() {
+    const m = section("today").data;
+    const days = items("steps");
+    let html = "";
+    let title = state.loading ? "Dein Tag wird geladen." : "Noch keine Werte für heute.";
+    if (m) {
+      const left = m.stepGoal - (m.steps || 0);
+      if (m.steps !== null) {
+        title = left > 0 ? `${n(m.steps)} Schritte. Noch ${n(left)} bis zum Ziel.` : `Schrittziel erreicht: ${n(m.steps)} Schritte.`;
+      }
+      const share = Math.min(100, ((m.steps || 0) / m.stepGoal) * 100);
+      html += `<section class="card"><h2>Schritte</h2><div class="big">${n(m.steps)} <small>von ${n(m.stepGoal)}</small></div>
+        <div class="track"><i style="width:${share}%"></i></div>${m.asOf ? `<p class="note">Garmin-Stand ${esc(m.asOf)} Uhr</p>` : ""}</section>
+        <div class="pair"><section class="card"><h2>Aktivkalorien</h2><div class="big">${n(m.activeCalories)}</div><p class="note">kcal, gesamt ${n(m.calories)}</p></section>
+        <section class="card"><h2>Training</h2><div class="big">${n(m.minutes)}</div><p class="note">Min, intensive doppelt</p></section></div>`;
+    } else html += empty("Schritte", "today");
+
+    if (days.length) {
+      const dates = lastDays(7);
+      const at = dates.map((d) => days.find((x) => x.date === d));
+      const top = Math.max(5000, ...at.map((d) => (d ? Math.max(d.steps, d.goal || 0) : 0)));
+      const step = top > 20000 ? 10000 : 5000;
+      const max = Math.ceil(top / step) * step;
+      const ticks = [];
+      for (let v = 0; v <= max; v += step) ticks.push([v, v ? `${v / 1000}k` : "0"]);
+      html += `<section class="card"><h2>Schritte, letzte 7 Tage</h2>${chart(
+        "Schritte pro Tag, letzte 7 Tage", 7, max, 0, ticks,
+        (x, y) => at.map((d, i) => d ? bar(x(i), 22, y(d.steps), BOTTOM, "#00a888") +
+          (d.goal ? `<line x1="${x(i) - 16}" x2="${x(i) + 16}" y1="${y(d.goal)}" y2="${y(d.goal)}" stroke="#fff" stroke-width="2"/>` : "") : "").join(""),
+        (i) => weekday(dates[i]),
+        (i) => `${long(dates[i])}: ${at[i] ? `${n(at[i].steps)} Schritte${at[i].goal ? `, Ziel ${n(at[i].goal)}` : ""}` : "keine Daten"}`,
+        6
+      )}<p class="note">Weiße Linie: dein Tagesziel</p>${table(["Tag", "Schritte", "Ziel"], days.map((d) => [long(d.date), n(d.steps), n(d.goal)]).reverse())}</section>`;
+    } else html += empty("Schritte, letzte 7 Tage", "steps");
+    return [title, warning("today", "steps") + html];
+  }
+
+  function healthView() {
+    const sleep = items("sleep");
+    const hrv = items("hrv");
+    let html = "";
+    let title = state.loading ? "Deine Nächte werden geladen." : "Keine Schlafdaten gefunden.";
+    if (sleep.length) {
+      const last = sleep[sleep.length - 1];
+      const when = last.date === state.today ? "Letzte Nacht" : `Nacht auf ${long(last.date)}`;
+      title = `${when}: ${hm(last.total)} Stunden Schlaf.`;
+      const week = sleep.filter((s) => s.date >= shift(state.today, -6));
+      const dates = lastDays(14);
+      const at = dates.map((d) => sleep.find((s) => s.date === d));
+      const max = Math.max(8, Math.ceil(Math.max(0, ...at.map((s) => (s ? s.total : 0))) / 7200) * 2);
+      const ticks = [];
+      for (let v = 0; v <= max; v += 4) ticks.push([v, `${v} h`]);
+      const start = Math.max(0, dates.indexOf(last.date));
+      html += `<div class="pair"><section class="card"><h2>Schlafwert</h2><div class="big">${n(last.score)}</div><p class="note">von 100, ${when.toLowerCase().replace("nacht auf", "Nacht auf").replace("letzte nacht", "letzte Nacht")}</p></section>
+        <section class="card"><h2>Ø 7 Tage</h2><div class="big">${hm(mean(week.map((s) => s.total)))}</div><p class="note">Stunden, ${week.length} ${week.length === 1 ? "Nacht" : "Nächte"}</p></section></div>
+        <section class="card"><h2>Schlaf, letzte 14 Nächte</h2>${chart(
+          "Schlafdauer nach Phasen, letzte 14 Nächte", 14, max, 0, ticks,
+          (x, y) => at.map((s, i) => {
+            if (!s) return "";
+            const parts = STAGES.filter(([k]) => s[k] > 0);
+            if (!parts.length) return bar(x(i), 14, y(s.total / 3600), BOTTOM, "#8e8e93");
+            let base = 0;
+            return parts.map(([k, , color], p) => {
+              const bottom = y(base / 3600) - (p ? 2 : 0);
+              base += s[k];
+              return bar(x(i), 14, y(base / 3600), bottom, color, p === parts.length - 1);
+            }).join("");
+          }).join(""),
+          (i) => (i % 3 === 1 ? short(dates[i]) : ""),
+          (i) => {
+            const s = at[i];
+            if (!s) return `${long(dates[i])}: keine Daten`;
+            const stages = STAGES.filter(([k]) => s[k] !== null).map(([k, name]) => `${name} ${hm(s[k])}`).join(", ");
+            return `${long(dates[i])}: ${hm(s.total)} Std${stages ? `<br>${stages}` : ""}`;
+          },
+          start
+        )}<div class="legend">${STAGES.map(([, name, color]) => `<span><i style="background:${color}"></i>${name}</span>`).join("")}</div>
+        ${table(["Nacht", "Gesamt", "Tief", "Leicht", "REM", "Wert"], sleep.slice(-14).reverse().map((s) => [long(s.date), hm(s.total), hm(s.deep), hm(s.light), hm(s.rem), n(s.score)]))}</section>`;
+    } else html += empty("Schlaf", "sleep");
+
+    if (hrv.length) {
+      const last = hrv[hrv.length - 1];
+      const dates = lastDays(28);
+      const at = dates.map((d) => hrv.find((h) => h.date === d));
+      const values = hrv.flatMap((h) => [h.value, h.low, h.high]).filter((v) => v !== null);
+      const min = Math.max(0, Math.floor((Math.min(...values) - 5) / 10) * 10);
+      const max = Math.ceil((Math.max(...values) + 5) / 10) * 10;
+      const mid = Math.round((min + max) / 2);
+      const status = HRV_STATUS[last.status];
+      html += `<section class="card"><h2>HRV, letzte 28 Nächte</h2><div class="big">${n(last.value)} <small>ms, ${last.date === state.today ? "letzte Nacht" : long(last.date)}</small></div>
+        <p class="note">${[last.week !== null ? `7-Tage-Schnitt ${n(last.week)} ms` : "", status ? `Status ${status}` : ""].filter(Boolean).join(", ")}</p>${chart(
+          "Nächtliche HRV in Millisekunden, letzte 28 Nächte", 28, max, min, [[min, min], [mid, mid], [max, max]],
+          (x, y, step) => {
+            let band = "", line = "", dots = "", prev = false;
+            at.forEach((h, i) => {
+              if (h && h.low !== null && h.high !== null) band += `<rect x="${x(i) - step / 2}" y="${y(h.high)}" width="${step + 0.3}" height="${y(h.low) - y(h.high)}" fill="rgba(255,255,255,.1)"/>`;
+              if (h) {
+                line += `${prev ? "L" : "M"}${x(i)} ${y(h.value)}`;
+                dots += `<circle cx="${x(i)}" cy="${y(h.value)}" r="${i === dates.indexOf(last.date) ? 4 : 2}" fill="#338ced"/>`;
+              }
+              prev = Boolean(h); // Lücken bleiben Lücken
+            });
+            return `${band}<path d="${line}" fill="none" stroke="#338ced" stroke-width="2" stroke-linejoin="round"/>${dots}`;
+          },
+          (i) => (i % 7 === 6 ? short(dates[i]) : ""),
+          (i) => `${long(dates[i])}: ${at[i] ? `${n(at[i].value)} ms${at[i].low !== null && at[i].high !== null ? `, Normalbereich ${n(at[i].low)} bis ${n(at[i].high)}` : ""}` : "keine Daten"}`,
+          Math.max(0, dates.indexOf(last.date))
+        )}${hrv.some((h) => h.low !== null && h.high !== null) ? '<p class="note">Helle Fläche: dein Normalbereich laut Garmin</p>' : ""}
+        ${table(["Nacht", "HRV", "Ø 7 Tage"], hrv.slice().reverse().map((h) => [long(h.date), `${n(h.value)} ms`, `${n(h.week)} ms`]))}</section>`;
+    } else html += empty("HRV", "hrv");
+    return [title, warning("sleep", "hrv") + html];
+  }
+
+  function workoutsView() {
+    const loaded = Boolean(section("workouts").data);
+    const list = items("workouts");
+    if (!loaded) return [state.loading ? "Deine Einheiten werden geladen." : "Keine Workouts geladen.", warning("workouts") + empty("Workouts", "workouts")];
+    const monday = shift(state.today, -((day(state.today).getDay() + 6) % 7));
+    const weeks = [-21, -14, -7, 0].map((k) => {
+      const from = shift(monday, k);
+      const own = list.filter((w) => w.start.slice(0, 10) >= from && w.start.slice(0, 10) < shift(from, 7));
+      return { from, count: own.length, seconds: own.reduce((a, w) => a + w.seconds, 0), meters: own.reduce((a, w) => a + (w.meters || 0), 0) };
+    });
+    const now = weeks[3];
+    const units = (k) => `${k} ${k === 1 ? "Einheit" : "Einheiten"}`;
+    const top = Math.max(1, ...weeks.map((w) => w.seconds / 3600));
+    const step = top <= 4 ? 1 : top <= 8 ? 2 : top <= 20 ? 5 : 10;
+    const max = Math.ceil(top / step) * step;
+    const ticks = [];
+    for (let v = 0; v <= max; v += step) ticks.push([v, `${v} h`]);
+    let html = `<div class="pair"><section class="card"><h2>Diese Woche</h2><div class="big">${hm(now.seconds)}</div><p class="note">Stunden</p></section>
+      <section class="card"><h2>Distanz</h2><div class="big">${n(now.meters / 1000, 1)}</div><p class="note">km, alle Sportarten</p></section></div>
+      <section class="card"><h2>Wochenumfang</h2>${chart(
+        "Trainingsstunden pro Woche, letzte 4 Wochen", 4, max, 0, ticks,
+        (x, y) => weeks.map((w, i) => bar(x(i), 24, y(w.seconds / 3600), BOTTOM, "#d28e05")).join(""),
+        (i) => (i === 3 ? "diese" : `ab ${short(weeks[i].from)}`),
+        (i) => `Woche ab ${short(weeks[i].from)}: ${hm(weeks[i].seconds)} Std, ${units(weeks[i].count)}, ${n(weeks[i].meters / 1000, 1)} km`,
+        3
+      )}${table(["Woche ab", "Stunden", "Einheiten", "km"], weeks.slice().reverse().map((w) => [short(w.from), hm(w.seconds), w.count, n(w.meters / 1000, 1)]))}</section>`;
+    html += `<section class="card"><h2>Letzte Einheiten</h2>${
+      list.slice(0, 10).map((w) => {
+        const sport = SPORTS[w.type] || (w.type || "Training").replace(/_/g, " ");
+        const facts = [w.meters > 0 ? `${n(w.meters / 1000, 1)} km` : "", w.hr ? `Ø ${n(w.hr)} bpm` : ""].filter(Boolean).join(", ");
+        return `<div class="item"><div>${esc(w.name || sport)}<span>${esc(sport)}, ${long(w.start)} ${esc(w.start.slice(11, 16))}</span></div><div>${hm(w.seconds)} Std<span>${facts}</span></div></div>`;
+      }).join("") || '<p class="note">Keine Einheiten in den letzten 4 Wochen.</p>'
+    }</section>`;
+    return [now.count ? `${units(now.count)} in dieser Woche.` : "Diese Woche noch keine Einheit.", warning("workouts") + html];
+  }
+
+  function draw() {
+    charts = [];
+    const [title, html] = { today: todayView, health: healthView, workouts: workoutsView }[tab]();
+    const times = Object.values(state.sections).filter((s) => s.data && s.at).map((s) => s.at);
+    $("state").textContent = state.loading
+      ? "Wird aktualisiert …"
+      : times.length
+      ? `Abgerufen ${new Date(Math.max(...times)).toLocaleString("de-DE", { weekday: "short", hour: "2-digit", minute: "2-digit" })}`
+      : "Nicht aktualisiert";
+    $("view").innerHTML = `<h1>${esc(title)}</h1>${html}<p class="note">Quelle: Garmin Connect. Keine medizinische Beratung.</p>`;
+    $("tabs").innerHTML = Object.entries(TABS)
+      .map(([k, [name, path]]) => `<button role="tab" data-tab="${k}" aria-selected="${k === tab}">${icon(path)}${name}</button>`)
+      .join("");
+  }
+
+  document.addEventListener("click", (e) => {
+    const button = e.target.closest("[data-tab]");
+    const hit = e.target.closest(".hit");
+    if (button) {
+      tab = button.dataset.tab;
+      draw();
+      scrollTo(0, 0);
+    } else if (hit) {
+      hit.parentNode.querySelectorAll(".on").forEach((el) => el.classList.remove("on"));
+      hit.classList.add("on");
+      $(`read${hit.dataset.chart}`).innerHTML = charts[hit.dataset.chart](Number(hit.dataset.i));
+    }
+  });
+  $("refresh").onclick = () => {
+    if (state.loading) return;
+    state.loading = true;
+    draw();
+    location.href = "garmin-dashboard://refresh";
+  };
+  $("menu").onclick = () => {
+    $("state").textContent = "Dashboard schließen, dann öffnet sich das Menü";
+    location.href = "garmin-dashboard://menu";
+  };
+  window.render = (next) => {
+    state = next;
+    draw();
+  };
+  draw();
+}
+
+function dashboardHTML(state) {
+  return `<!DOCTYPE html><html lang="de"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><title>Garmin</title>
+<style>:root{color-scheme:dark;--top:${design.bgTop};--bottom:${design.bgBottom};--card:${design.card};--muted:${design.muted};--track:${design.track}}${PAGE_CSS}</style></head>
+<body><main><header><span id="state" role="status"></span>
+<button id="refresh" aria-label="Aktualisieren"><svg class="icon" viewBox="0 0 24 24"><path d="M20 11a8 8 0 1 0-2.3 6.3M20 5v6h-6"/></svg></button>
+<button id="menu" aria-label="Menü"><svg class="icon" viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h16"/></svg></button></header>
+<div id="view"></div></main><nav id="tabs" role="tablist"></nav>
+<script>(${dashboardPage.toString()})(${embed(state)})</script></body></html>`;
+}
+
 // ---------- Einrichtung in der App ----------
 
 async function askForKey() {
@@ -416,37 +954,77 @@ async function askForKey() {
   if ((await a.presentAlert()) !== 0) return false;
   const key = a.textFieldValue(0).trim();
   if (!key) return false;
-  removeKeychain(KEY_TOKEN);
-  removeKeychain(KEY_CACHE);
+  ALL_KEYS.forEach(removeKeychain);
   Keychain.set(KEY_API, key);
   return true;
 }
 
-async function runInApp() {
-  if (!Keychain.contains(KEY_API) && !(await askForKey())) return;
-
+async function showMenu() {
   const menu = new Alert();
-  menu.title = "Garmin Tagesaktivität";
-  menu.addAction("Vorschau klein");
-  menu.addAction("Vorschau mittel");
-  menu.addAction("Vorschau groß");
+  menu.title = "Garmin";
+  menu.addAction("Widget-Vorschau klein");
+  menu.addAction("Widget-Vorschau mittel");
+  menu.addAction("Widget-Vorschau groß");
   menu.addAction("Schlüssel ändern");
+  menu.addAction("Diagnose kopieren");
   menu.addDestructiveAction("Schlüssel und Daten löschen");
   menu.addCancelAction("Schließen");
   const choice = await menu.presentSheet();
 
-  if (choice === 4) {
-    [KEY_API, KEY_TOKEN, KEY_CACHE].forEach(removeKeychain);
-    return;
+  if (choice === 5) ALL_KEYS.forEach(removeKeychain);
+  else if (choice === 4) await diagnose();
+  else if (choice === 3) {
+    if (await askForKey()) await showDashboard();
+  } else if (choice >= 0) {
+    const family = ["small", "medium", "large"][choice];
+    const widget = buildWidget(await loadMetrics(), family);
+    if (family === "small") await widget.presentSmall();
+    else if (family === "medium") await widget.presentMedium();
+    else await widget.presentLarge();
   }
-  if (choice === 3 && !(await askForKey())) return;
-  if (choice < 0) return;
+}
 
-  const family = ["small", "medium", "large", "medium"][choice];
-  const widget = buildWidget(await loadMetrics(), family);
-  if (family === "small") await widget.presentSmall();
-  else if (family === "medium") await widget.presentMedium();
-  else await widget.presentLarge();
+async function showDashboard() {
+  const view = new WebView();
+  let openMenu = false;
+  let loading = false;
+  let closed = false;
+
+  async function refresh() {
+    if (loading) return;
+    loading = true;
+    try {
+      const result = await loadDashboard();
+      if (result.keyProblem) openMenu = true;
+      if (!closed) {
+        await view.evaluateJavaScript(`render(${embed({ sections: result.sections, today: dateString() })}); null`);
+      }
+    } catch (e) {
+      console.error(e);
+    } finally {
+      loading = false;
+    }
+  }
+
+  // Die Knöpfe der Seite melden sich über eigene Adressen
+  view.shouldAllowRequest = (req) => {
+    if (!req.url.startsWith("garmin-dashboard:")) return true;
+    if (req.url.includes("refresh")) refresh();
+    if (req.url.includes("menu")) openMenu = true;
+    return false;
+  };
+
+  await view.loadHTML(dashboardHTML({ sections: savedDashboard(), today: dateString(), loading: true }));
+  const shown = view.present(true);
+  refresh();
+  await shown;
+  closed = true;
+  if (openMenu) await showMenu();
+}
+
+async function runInApp() {
+  if (!Keychain.contains(KEY_API) && !(await askForKey())) return;
+  await showDashboard();
 }
 
 if (config.runsInWidget) {
