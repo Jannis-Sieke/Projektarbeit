@@ -1,5 +1,5 @@
 import type { D1Database } from "@cloudflare/workers-types";
-import { canWrite, today } from "../shared/logic.ts";
+import { canWrite, finesByName, today } from "../shared/logic.ts";
 import type { Entry, Member, Role } from "../shared/types.ts";
 
 export interface Env { DB: D1Database; SETUP_KEY?: string }
@@ -67,6 +67,9 @@ const idList = (v: unknown): string[] => {
 };
 const optId = (v: unknown) => (v == null ? null : id(v));
 
+/** Bedingung in SQL: Das Mitglied darf über einen Status Strafen eintragen. */
+const fines = (member: string) => `EXISTS (SELECT 1 FROM member_statuses x JOIN statuses t ON t.id = x.status_id WHERE x.member_id = ${member} AND t.fines = 1)`;
+
 // --- Anmeldung ---
 const cookieToken = (req: Request) => /(?:^|;\s*)kc=([A-Z0-9]+)/.exec(req.headers.get("cookie") ?? "")?.[1];
 const cookie = (req: Request, value: string, days: number) =>
@@ -129,7 +132,7 @@ async function handle(req: Request, env: Env): Promise<Response> {
   if (route === "POST login" || route === "POST join") {
     const code = str(b, "code", 40).toUpperCase().replace(/[^A-Z0-9]/g, ""), hash = await sha(code);
     // Mit dem Club-Code wählt man ein freies Profil. Wer mehr als ansehen darf, braucht seinen eigenen Code.
-    const free = "active = 1 AND claimed = 0 AND role = 'mitglied' AND id <> (SELECT owner_id FROM club) AND EXISTS (SELECT 1 FROM club WHERE join_hash = ?)";
+    const free = `active = 1 AND claimed = 0 AND role = 'mitglied' AND NOT ${fines("members.id")} AND id <> (SELECT owner_id FROM club) AND EXISTS (SELECT 1 FROM club WHERE join_hash = ?)`;
     if (what === "join") {
       const r = await db.prepare(`UPDATE members SET claimed = 1 WHERE id = ? AND ${free}`).bind(id(b.member_id), hash).run();
       if (!r.meta.changes) throw new Fail(409, "Dieses Profil ist nicht mehr frei. Wähl ein anderes oder frag euren Admin.");
@@ -146,8 +149,8 @@ async function handle(req: Request, env: Env): Promise<Response> {
   const tokenHash = token ? await sha(token) : "";
   const me = token
     ? await db.prepare(
-        "SELECT m.id, m.name, m.role, s.dev_until, (SELECT owner_id FROM club) AS owner_id FROM sessions s JOIN members m ON m.id = s.member_id WHERE s.token_hash = ? AND s.expires > ? AND m.active = 1",
-      ).bind(tokenHash, Date.now()).first<Pick<Member, "id" | "name" | "role"> & { dev_until: number; owner_id: string }>()
+        `SELECT m.id, m.name, m.role, ${fines("m.id")} AS fines, s.dev_until, (SELECT owner_id FROM club) AS owner_id FROM sessions s JOIN members m ON m.id = s.member_id WHERE s.token_hash = ? AND s.expires > ? AND m.active = 1`,
+      ).bind(tokenHash, Date.now()).first<Pick<Member, "id" | "name" | "role"> & { fines: number; dev_until: number; owner_id: string }>()
     : null;
   if (!me) {
     const club = await db.prepare("SELECT 1 FROM club").first();
@@ -157,13 +160,15 @@ async function handle(req: Request, env: Env): Promise<Response> {
   const admin = () => { if (me.role !== "admin") throw new Fail(403, "Das kann nur ein Admin."); };
 
   const isOwner = me.id === me.owner_id;
+  const mayFine = isOwner || !!me.fines;
+  const fining = () => { if (!mayFine) throw new Fail(403, "Strafen trägt nur der Schriftführer ein."); };
   const owner = () => { if (!isOwner) throw new Fail(403, "Dieser Bereich gehört dem Entwickler."); };
   const dev = () => { owner(); if (me.dev_until < Date.now()) throw new Fail(403, "Der Entwicklerbereich ist gesperrt. Gib dein Passwort noch einmal ein."); };
-  /** Andere Admins und den Besitzer darf nur der Besitzer ändern, sonst könnte man sich mit deren Code anmelden. */
+  /** Den Besitzer, andere Admins und wer Strafen einträgt darf nur der Besitzer ändern, sonst könnte man sich mit deren Code anmelden. */
   const guard = async (memberId: string) => {
     if (isOwner || memberId === me.id) return;
-    const t = await db.prepare("SELECT role FROM members WHERE id = ?").bind(memberId).first<{ role: Role }>();
-    if (memberId === me.owner_id || t?.role === "admin") throw new Fail(403, "Andere Admins kann nur der Entwickler ändern.");
+    const t = await db.prepare(`SELECT role, ${fines("members.id")} AS fines FROM members WHERE id = ?`).bind(memberId).first<{ role: Role; fines: number }>();
+    if (memberId === me.owner_id || t?.role === "admin" || t?.fines) throw new Fail(403, "Dieses Mitglied kann nur der Entwickler ändern.");
   };
 
   switch (route) {
@@ -219,7 +224,7 @@ async function handle(req: Request, env: Env): Promise<Response> {
       // Gibt ein Profil wieder zur Auswahl frei, etwa wenn sich jemand vertippt hat.
       const memberId = action ? id(rawId) : me.id;
       if (action) { admin(); await guard(memberId); }
-      const r = await db.prepare("UPDATE members SET claimed = 0, code_hash = NULL WHERE id = ? AND role = 'mitglied' AND id <> ?").bind(memberId, me.owner_id).run();
+      const r = await db.prepare(`UPDATE members SET claimed = 0, code_hash = NULL WHERE id = ? AND role = 'mitglied' AND id <> ? AND NOT ${fines("members.id")}`).bind(memberId, me.owner_id).run();
       if (!r.meta.changes) throw new Fail(400, "Dieses Profil braucht einen eigenen Zugangscode.");
       await db.prepare("DELETE FROM sessions WHERE member_id = ?").bind(memberId).run();
       return json({ ok: true });
@@ -232,16 +237,19 @@ async function handle(req: Request, env: Env): Promise<Response> {
     }
 
     case "POST entries": {
-      writer();
+      if (!mayFine) writer();
       if (!Array.isArray(b.entries) || !b.entries.length || b.entries.length > 500) throw new Fail(400, "Keine Buchungen");
       const rows = (b.entries as Body[]).map(entryRow);
+      if (rows.some((e) => e.kind === "strafe")) fining();
+      if (rows.some((e) => e.kind !== "strafe")) writer();
       // Eine Anweisung für alle Zeilen: ganz oder gar nicht. Die IDs kommen vom Gerät,
       // ein erneutes Senden nach einem Funkloch bucht deshalb nichts doppelt.
       await addEntries(db, rows, me.id).run();
       return json({ ok: true });
     }
     case "PUT entries": {
-      writer();
+      const old = await db.prepare("SELECT kind FROM entries WHERE id = ?").bind(id(rawId)).first<{ kind: string }>();
+      if (old?.kind === "strafe") fining(); else writer();
       const voided = b.voided === true;
       await db.prepare("UPDATE entries SET voided_at = ?, voided_by = ? WHERE id = ?")
         .bind(voided ? new Date().toISOString() : null, voided ? me.id : null, id(rawId)).run();
@@ -260,7 +268,8 @@ async function handle(req: Request, env: Env): Promise<Response> {
 
     case "PUT rsvps": {
       const memberId = id(b.member_id), eventId = id(rawId);
-      if (!canWrite(me.role)) {
+      // Wer den Strafenzettel überträgt, hält dabei auch fest, wer da war.
+      if (!canWrite(me.role) && !mayFine) {
         if (memberId !== me.id) throw new Fail(403, "Du kannst nur für dich selbst antworten.");
         const ev = await db.prepare("SELECT starts_at FROM events WHERE id = ?").bind(eventId).first<{ starts_at: string }>();
         if (ev && ev.starts_at.slice(0, 10) < today()) throw new Fail(403, "Der Termin ist schon vorbei.");
@@ -369,8 +378,8 @@ async function handle(req: Request, env: Env): Promise<Response> {
     }
     case "PUT statuses":
       dev();
-      await db.prepare("INSERT INTO statuses VALUES (?, ?, ?) ON CONFLICT (id) DO UPDATE SET name = excluded.name, color = excluded.color")
-        .bind(id(rawId), str(b, "name", 30), int(b, "color", 0, 7)).run();
+      await db.prepare("INSERT INTO statuses (id, name, color, fines) VALUES (?, ?, ?, ?) ON CONFLICT (id) DO UPDATE SET name = excluded.name, color = excluded.color, fines = excluded.fines")
+        .bind(id(rawId), str(b, "name", 30), int(b, "color", 0, 7), int(b, "fines", 0, 1)).run();
       return json({ ok: true });
     case "DELETE statuses":
       dev();
@@ -388,7 +397,7 @@ async function handle(req: Request, env: Env): Promise<Response> {
         if (!Array.isArray(v) || v.length > 2000 || v.some((x) => !x || typeof x !== "object")) throw new Fail(400, `In der Datei fehlt: ${key}`);
         return v as Body[];
       };
-      const statuses = list("statuses").map((x) => ({ id: id(x.id), name: str(x, "name", 30), color: int(x, "color", 0, 7) }));
+      const statuses = list("statuses").map((x) => ({ id: id(x.id), name: str(x, "name", 30), color: int(x, "color", 0, 7), fines: x.fines === undefined ? finesByName(String(x.name)) : int(x, "fines", 0, 1) }));
       const penalties = list("penalties").map((x) => ({ id: id(x.id), name: str(x, "name"), cents: int(x, "cents", 1, 1_000_000), scope: oneOf(x, "scope", SCOPES), slip: int(x, "slip", 0, 999) }));
       const members = list("members").map((x) => ({
         id: id(x.id), name: str(x, "name", 40), real_name: str(x, "real_name", 60, true), role: oneOf(x, "role", ROLES), status_ids: idList(x.status_ids), joined: when(x, "joined", false), slip: int(x, "slip", 0, 999),
@@ -401,7 +410,7 @@ async function handle(req: Request, env: Env): Promise<Response> {
       const mine = members.find((m) => m.owner);
       await db.batch([
         ...(b.name === undefined ? [] : [db.prepare("UPDATE club SET name = ?, dues_cents = ?, info = ?").bind(str(b, "name"), int(b, "dues_cents", 0, 1_000_000), str(b, "info", 4000, true))]),
-        db.prepare("INSERT INTO statuses SELECT value ->> 'id', value ->> 'name', value ->> 'color' FROM json_each(?) WHERE true ON CONFLICT DO NOTHING").bind(JSON.stringify(statuses)),
+        db.prepare("INSERT INTO statuses (id, name, color, fines) SELECT value ->> 'id', value ->> 'name', value ->> 'color', value ->> 'fines' FROM json_each(?) WHERE true ON CONFLICT DO NOTHING").bind(JSON.stringify(statuses)),
         db.prepare("INSERT INTO penalties (id, name, cents, scope, slip) SELECT value ->> 'id', value ->> 'name', value ->> 'cents', value ->> 'scope', value ->> 'slip' FROM json_each(?) WHERE true ON CONFLICT DO NOTHING").bind(JSON.stringify(penalties)),
         db.prepare("INSERT INTO members (id, name, real_name, role, joined, slip, birthday, email) SELECT value ->> 'id', value ->> 'name', value ->> 'real_name', value ->> 'role', value ->> 'joined', value ->> 'slip', value ->> 'birthday', value ->> 'email' FROM json_each(?) WHERE true ON CONFLICT DO NOTHING")
           .bind(JSON.stringify(members.filter((m) => !m.owner))),

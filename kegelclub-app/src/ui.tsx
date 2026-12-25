@@ -18,7 +18,7 @@ export type Sheet =
   | { type: "club" };
 
 export interface Ctx {
-  s: State; me: Member; writer: boolean; admin: boolean;
+  s: State; me: Member; writer: boolean; /** Darf Strafen eintragen. */ fines: boolean; admin: boolean;
   open: (sheet: Sheet | null) => void;
   reload: () => Promise<void>;
   /** Schickt eine Änderung, lädt neu und meldet das Ergebnis. true bei Erfolg. */

@@ -4,14 +4,14 @@ import { Dialog, Form, dayShort, useClub } from "./ui.tsx";
 
 /** Bucht am Ende eines Kegelabends Beiträge und den Durchschnitt für Fehlende. */
 export function SettleSheet({ eventId, onClose }: { eventId: string; onClose: () => void }) {
-  const { s, save } = useClub();
+  const { s, fines, save } = useClub();
   const event = s.events.find((e) => e.id === eventId)!;
   const active = s.members.filter((m) => m.active);
   const came = (id: string) => s.rsvps.some((r) => r.event_id === eventId && r.member_id === id && r.status === "ja");
   const present = active.filter((m) => came(m.id)), missing = active.filter((m) => !came(m.id));
   const [how, setHow] = useState<Record<string, string>>({});
   const [batch] = useState(() => crypto.randomUUID().slice(0, 18));
-  const penalties = s.penalties.filter((p) => p.active && /^(unentschuldigt|unnötiges abmelden|zu spät abmelden)/i.test(p.name));
+  const penalties = s.penalties.filter((p) => fines && p.active && /^(unentschuldigt|unnötiges abmelden|zu spät abmelden)/i.test(p.name));
   const absent = Object.fromEntries(missing.map((m) => [m.id, penalties.find((p) => p.id === how[m.id]) ?? how[m.id] ?? "entschuldigt"])) as Record<string, Absence>;
   const { average, entries } = settle({ entries: s.entries, present: present.map((m) => m.id), absent, dues: s.club.dues_cents, event, batch });
   const already = s.entries.some((e) => e.kind === "beitrag" && e.event_id === eventId);

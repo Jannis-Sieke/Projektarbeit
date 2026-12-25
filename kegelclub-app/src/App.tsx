@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { canWrite } from "../shared/logic.ts";
+import { canFine, canWrite } from "../shared/logic.ts";
 import type { State } from "../shared/types.ts";
 import { ApiError, call, getState, isDemo } from "./api.ts";
 import { Sheets } from "./sheets.tsx";
@@ -134,7 +134,7 @@ export function App() {
   const ctx = useMemo<Ctx | null>(() => {
     if (!s) return null;
     const me = s.members.find((m) => m.id === s.me)!;
-    return { s, me, writer: canWrite(me.role), admin: me.role === "admin", open: setSheet, save, reload: load };
+    return { s, me, writer: canWrite(me.role), fines: canFine(s, me), admin: me.role === "admin", open: setSheet, save, reload: load };
   }, [s]);
 
   if (auth) return <Entrance setup={auth.setup} code={invited.current} onDone={async (first) => { await load(); if (first) setSheet({ type: "profile", welcome: true }); }} />;

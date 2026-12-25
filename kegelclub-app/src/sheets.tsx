@@ -1,5 +1,5 @@
 import { useMemo, useState } from "react";
-import { balances, byPenalty, euro, fineEntries, parseEuro, pastEvenings, penaltiesIn, present, today, hasDues } from "../shared/logic.ts";
+import { balances, byPenalty, canFine, euro, fineEntries, parseEuro, pastEvenings, penaltiesIn, present, today, hasDues } from "../shared/logic.ts";
 import type { Entry, EntryKind, EventKind, Penalty, Scope } from "../shared/types.ts";
 import { call } from "./api.ts";
 import { Columns } from "./charts.tsx";
@@ -100,7 +100,7 @@ const help: Record<EntryKind, string> = {
 };
 
 function BookingSheet({ memberId, kind: first = "zahlung", onClose }: { memberId?: string; kind?: EntryKind; onClose: () => void }) {
-  const { s, save } = useClub();
+  const { s, fines, save } = useClub();
   const owed = useMemo(() => balances(s.entries), [s.entries]);
   const open = (id?: string) => Math.max(0, owed.get(id ?? "") ?? 0);
   const preset = (k: EntryKind, id?: string) => (k === "beitrag" && s.club.dues_cents ? plain(s.club.dues_cents) : k === "zahlung" && open(id) ? plain(open(id)) : "");
@@ -127,7 +127,7 @@ function BookingSheet({ memberId, kind: first = "zahlung", onClose }: { memberId
   return (
     <Dialog title="Buchung" onClose={onClose}>
       <Form onSubmit={submit} label="Buchen" disabled={!cents || !date || (personal && !who.length) || !(label.trim() || fallback)}>
-        <Choice label="Art der Buchung" value={kind} options={kinds} onChange={change} />
+        <Choice label="Art der Buchung" value={kind} options={kinds.filter(([k]) => k !== "strafe" || fines)} onChange={change} />
         <p className="hint">{help[kind]}</p>
         {personal && <MemberPicker picked={who} onChange={pick} />}
         {!!twice.length && <p className="warn">Für {month} schon mit Beitrag belegt: {twice.map((id) => s.members.find((m) => m.id === id)!.name).join(", ")}</p>}
@@ -168,7 +168,7 @@ function MemberSheet({ id, onClose }: { id: string; onClose: () => void }) {
 }
 
 export function EntryList({ entries, hideName, readOnly }: { entries: Entry[]; hideName?: boolean; readOnly?: boolean }) {
-  const { s, writer, save } = useClub();
+  const { s, writer, fines, save } = useClub();
   const name = (id: string | null) => s.members.find((m) => m.id === id)?.name;
   if (!entries.length) return <p className="hint">Noch keine Buchungen.</p>;
   return (
@@ -181,7 +181,7 @@ export function EntryList({ entries, hideName, readOnly }: { entries: Entry[]; h
           <li key={e.id}>
             <span><b>{who ?? what}</b><small>{who ? `${what}, ` : ""}{dayShort(e.date)}</small></span>
             <span className={`num ${plus ? "plus" : ""}`}>{plus ? "+ " : e.kind === "ausgabe" ? "− " : ""}{euro(e.cents)}</span>
-            {writer && !readOnly && <button type="button" className="quiet" aria-label={`${what} ${who ?? ""} löschen`} onClick={() => save("PUT", `entries/${e.id}`, { voided: true }, `${what} gelöscht`, ["PUT", `entries/${e.id}`, { voided: false }])}>Löschen</button>}
+            {(e.kind === "strafe" ? fines : writer) && !readOnly && <button type="button" className="quiet" aria-label={`${what} ${who ?? ""} löschen`} onClick={() => save("PUT", `entries/${e.id}`, { voided: true }, `${what} gelöscht`, ["PUT", `entries/${e.id}`, { voided: false }])}>Löschen</button>}
           </li>
         );
       })}
@@ -262,7 +262,7 @@ function EditMemberSheet({ id, onClose }: { id?: string; onClose: () => void }) 
           <p className="hint">Ein neuer Code ersetzt den alten und meldet {old.name} auf anderen Geräten ab.</p>
           <button type="button" className="wide" onClick={newCode}>Neuen Zugangscode erstellen</button>
         </>}
-        {!!old.claimed && old.role === "mitglied" && old.id !== me.id && <button type="button" className="link" onClick={async () => { if (await save("POST", `members/${key}/release`, {}, `Das Profil ${old.name} ist wieder frei`)) onClose(); }}>Abmelden und Profil wieder zur Auswahl freigeben</button>}
+        {!!old.claimed && old.role === "mitglied" && !canFine(s, old) && old.id !== me.id && <button type="button" className="link" onClick={async () => { if (await save("POST", `members/${key}/release`, {}, `Das Profil ${old.name} ist wieder frei`)) onClose(); }}>Abmelden und Profil wieder zur Auswahl freigeben</button>}
         {error && <p className="warn" role="alert">{error}</p>}
       </>}
     </Dialog>

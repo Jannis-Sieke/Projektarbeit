@@ -6,7 +6,7 @@ export type RsvpStatus = "ja" | "nein" | "offen";
 export type Scope = "einer" | "andere" | "alle";
 
 export interface Club { name: string; dues_cents: number; owner_id: string; info: string; /** Ob gerade ein gemeinsamer Club-Link gilt. */ join: number }
-export interface Status { id: string; name: string; color: number }
+export interface Status { id: string; name: string; color: number; /** Darf Strafen eintragen und löschen. */ fines: number }
 export interface Member {
   id: string;
   /** Clubname, wird überall angezeigt. */

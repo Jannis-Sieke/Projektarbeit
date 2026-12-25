@@ -9,7 +9,7 @@ const newBatch = () => crypto.randomUUID().slice(0, 18);
 
 /** Überträgt den Papierzettel eines Abends: Strafen als Zeilen, Spieler als Spalten. */
 export function SlipSheet({ eventId, onClose }: { eventId: string; onClose: () => void }) {
-  const { s, save, open } = useClub();
+  const { s, writer, save, open } = useClub();
   const event = s.events.find((e) => e.id === eventId)!, date = event.starts_at.slice(0, 10), key = `zettel-${eventId}`;
   const rows = slipRows(s.penalties), cols = slipColumns(s.members);
   const reply = (id: string) => s.rsvps.find((r) => r.event_id === eventId && r.member_id === id)?.status;
@@ -45,7 +45,7 @@ export function SlipSheet({ eventId, onClose }: { eventId: string; onClose: () =
     } catch (e) { setError((e as Error).message); return; }
     if (!(await save("POST", "entries", { entries }, "Zettel eingetragen"))) return;
     try { localStorage.removeItem(key); } catch { /* siehe oben */ }
-    if (needsSettle(s, event)) open({ type: "settle", eventId }); else onClose();
+    if (writer && needsSettle(s, event)) open({ type: "settle", eventId }); else onClose();
   };
   // Enter und Pfeiltasten springen in der Spalte, damit man Spieler für Spieler tippen kann.
   const move = (e: KeyboardEvent<HTMLTableElement>) => {

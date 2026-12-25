@@ -1,6 +1,10 @@
 import type { ClubEvent, Entry, Member, Penalty, Role, Rsvp, State } from "./types.ts";
 
 export const canWrite = (role: Role) => role === "admin" || role === "pflege";
+/** Strafen trägt nur ein, wer einen Status mit diesem Recht hat, und der Besitzer. */
+export const canFine = (s: State, m: Member) => m.id === s.club.owner_id || s.statuses.some((x) => x.fines && m.status_ids.includes(x.id));
+/** Clubdateien ohne eigene Angabe: Der Schriftführer trägt die Strafen ein. */
+export const finesByName = (name: string) => Number(name === "Schriftführer");
 
 const berlin = new Intl.DateTimeFormat("sv-SE", { timeZone: "Europe/Berlin" });
 /** Heutiges Datum in Deutschland, unabhängig von der Zeitzone des Servers. */

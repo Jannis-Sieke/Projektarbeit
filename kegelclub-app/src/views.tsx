@@ -1,5 +1,5 @@
 import { useState, type ReactNode } from "react";
-import { birthdays, needsSettle, tracked, attendance, balances, byMonth, byPenalty, cash, cashHistory, euro, pastEvenings, penaltiesIn, priciest, ranking, specials, today, years } from "../shared/logic.ts";
+import { birthdays, canFine, needsSettle, tracked, attendance, balances, byMonth, byPenalty, cash, cashHistory, euro, pastEvenings, penaltiesIn, priciest, ranking, specials, today, years } from "../shared/logic.ts";
 import type { ClubEvent, Entry, EntryKind, RsvpStatus } from "../shared/types.ts";
 import { call, isDemo } from "./api.ts";
 import { Avatar, Count, Faces, MiniColumns, MiniLine, Bubbles, LiveLogo, PinRow, Podium } from "./live.tsx";
@@ -61,7 +61,7 @@ const inDays = (date: string) => { const n = daysTo(date); return n === 0 ? "Heu
 const upcoming = (events: ClubEvent[]) => events.filter((e) => e.starts_at.slice(0, 10) >= today());
 
 export function Home({ sub }: { sub: string }) {
-  const { s, me, writer, admin, open } = useClub();
+  const { s, me, fines, admin, open } = useClub();
   const saldo = balances(s.entries).get(me.id) ?? 0;
   const next = upcoming(s.events).find((e) => !e.cancelled);
   const year = today().slice(0, 4);
@@ -83,14 +83,14 @@ export function Home({ sub }: { sub: string }) {
   ];
   return (
     <Page tab="start" title="Start" sub={sub} parts={parts} extra={[
-      ...(writer && last ? [{ name: "Strafenzettel", icon: "grid" as const, note: `Vom ${dayShort(last.starts_at)} übertragen`, onOpen: () => open({ type: "slip", eventId: last.id }) }] : []),
+      ...(fines && last ? [{ name: "Strafenzettel", icon: "grid" as const, note: `Vom ${dayShort(last.starts_at)} übertragen`, onOpen: () => open({ type: "slip", eventId: last.id }) }] : []),
       { name: "Strafenkatalog", icon: "coins", note: "Was kostet was?", href: "club/strafen" },
       { name: "Teilnahme", icon: "check", note: "Wer ist oft dabei?", href: "statistik/teilnahme" },
     ]}>
       <header className="top home">
         <LiveLogo />
         <div><h1>{s.club.name}</h1><p className="ident"><span>{part()}, {me.name}</span><Badges of={me} /></p></div>
-        {writer && <button type="button" className="primary" onClick={() => open({ type: "fine" })}>Strafen eintragen</button>}
+        {fines && <button type="button" className="primary" onClick={() => open({ type: "fine" })}>Strafen eintragen</button>}
       </header>
       <section className="stats">
         <p className="figure"><strong><Count id="kasse" value={cash(s.entries)} format={euro} /></strong><span>In der Kasse</span></p>
@@ -194,7 +194,7 @@ export function Money({ sub }: { sub: string }) {
 }
 
 function EventRow({ ev, past }: { ev: ClubEvent; past?: boolean }) {
-  const { s, writer, open, save } = useClub();
+  const { s, writer, fines, open, save } = useClub();
   const [edit, setEdit] = useState(false);
   const status = (id: string) => s.rsvps.find((r) => r.event_id === ev.id && r.member_id === id)?.status;
   const active = s.members.filter((m) => m.active || status(m.id) === "ja");
@@ -216,12 +216,12 @@ function EventRow({ ev, past }: { ev: ClubEvent; past?: boolean }) {
             <dl>{groups.map(([n, list]) => <div key={n}><dt>{n[0]!.toUpperCase() + n.slice(1)}</dt><dd>{list.join(", ")}</dd></div>)}</dl>
           </details>}
         </>}
-        {writer && <p className="actions low">
-          <button type="button" onClick={() => open({ type: "event", id: ev.id })}>Bearbeiten</button>
+        {(writer || (fines && past && !ev.cancelled)) && <p className="actions low">
+          {writer && <button type="button" onClick={() => open({ type: "event", id: ev.id })}>Bearbeiten</button>}
           {!ev.cancelled && <button type="button" aria-expanded={edit} onClick={() => setEdit(!edit)}>{edit ? "Fertig" : "Teilnahme"}</button>}
-          {past && !ev.cancelled && ev.kind === "kegeln" && <button type="button" onClick={() => open({ type: "slip", eventId: ev.id })}>Zettel</button>}
-          {past && !ev.cancelled && <button type="button" onClick={() => open({ type: "fine", eventId: ev.id })}>Einzelne Strafe</button>}
-          {past && needsSettle(s, ev) && <button type="button" className="primary" onClick={() => open({ type: "settle", eventId: ev.id })}>Abrechnen</button>}
+          {fines && past && !ev.cancelled && ev.kind === "kegeln" && <button type="button" onClick={() => open({ type: "slip", eventId: ev.id })}>Zettel</button>}
+          {fines && past && !ev.cancelled && <button type="button" onClick={() => open({ type: "fine", eventId: ev.id })}>Einzelne Strafe</button>}
+          {writer && past && needsSettle(s, ev) && <button type="button" className="primary" onClick={() => open({ type: "settle", eventId: ev.id })}>Abrechnen</button>}
         </p>}
         {edit && <><p className="hint">Tippen wechselt zwischen dabei und nicht dabei.</p>
           <div className="chips">{active.map((m) => <button type="button" key={m.id} aria-pressed={status(m.id) === "ja"} onClick={() => save("PUT", `rsvps/${ev.id}`, { member_id: m.id, status: status(m.id) === "ja" ? "nein" : "ja" })}>{m.name}</button>)}</div></>}
@@ -333,7 +333,7 @@ export function ClubView({ sub }: { sub: string }) {
     { id: "mitglieder", name: "Mitglieder", icon: "people", note: `${s.members.filter((m) => m.active).length} Spieler`, art: <Faces of={s.members.filter((m) => m.active)} max={3} />, body: <>
           <ul className="rows">{members.map((m) => <li key={m.id} className={m.active ? "" : "off"}>
             <button type="button" onClick={() => open({ type: "member", id: m.id })}><Avatar id={m.id} /><span className="names"><b>{m.name}</b>{m.real_name && <small>{m.real_name}</small>}</span>{m.active ? <Badges of={m} /> : <span>Ehemalig</span>}</button>
-            {admin && (s.dev || m.id === me.id || m.role !== "admin") && <EditButton label={`${m.name} verwalten`} onClick={() => open({ type: "editMember", id: m.id })} />}
+            {admin && (s.dev || m.id === me.id || (m.role !== "admin" && !canFine(s, m))) && <EditButton label={`${m.name} verwalten`} onClick={() => open({ type: "editMember", id: m.id })} />}
           </li>)}</ul>
           {admin && <button type="button" onClick={() => open({ type: "editMember" })}>Mitglied hinzufügen</button>}
           {toggle(s.members, "Ehemalige")}</> },

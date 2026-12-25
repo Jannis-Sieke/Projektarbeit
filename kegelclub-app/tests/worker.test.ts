@@ -11,7 +11,7 @@ beforeAll(async () => {
   const proxy = await getPlatformProxy<Env>({ persist: false });
   env = { DB: proxy.env.DB, SETUP_KEY: "geheim" };
   dispose = proxy.dispose;
-  const sql = ["0001_start", "0002_entwickler_status", "0003_buergerlicher_name", "0004_mehrere_status", "0005_strafenzettel", "0006_geburtstag_email", "0007_profile"].map((f) => readFileSync(`migrations/${f}.sql`, "utf8")).join("\n").replace(/^\s*--.*$/gm, "");
+  const sql = ["0001_start", "0002_entwickler_status", "0003_buergerlicher_name", "0004_mehrere_status", "0005_strafenzettel", "0006_geburtstag_email", "0007_profile", "0008_strafen_nach_status"].map((f) => readFileSync(`migrations/${f}.sql`, "utf8")).join("\n").replace(/^\s*--.*$/gm, "");
   await env.DB.batch(sql.split(";").filter((s) => s.trim()).map((s) => env.DB.prepare(s)));
 });
 afterAll(() => dispose());
@@ -64,18 +64,18 @@ test("Mitglieder lesen nur, Pflege bucht, Admin verwaltet", async () => {
 
 test("Erneutes Senden bucht nicht doppelt, Storno lässt sich zurücknehmen", async () => {
   const entries = [fine("e1"), fine("e2", { kind: "zahlung", cents: 20 })];
-  for (let i = 0; i < 2; i++) expect((await call(writer, "POST", "entries", { entries })).status).toBe(200);
+  for (let i = 0; i < 2; i++) expect((await call(admin, "POST", "entries", { entries })).status).toBe(200);
   expect((await state(bernd)).entries).toHaveLength(2);
-  await call(writer, "PUT", "entries/e1", { voided: true });
+  await call(admin, "PUT", "entries/e1", { voided: true });
   expect((await state(bernd)).entries.map((e) => e.id)).toEqual(["e2"]);
-  await call(writer, "PUT", "entries/e1", { voided: false });
+  await call(admin, "PUT", "entries/e1", { voided: false });
   expect((await state(bernd)).entries).toHaveLength(2);
 });
 
 test("Fehlerhafte Buchungen speichern nichts, auch nicht teilweise", async () => {
   const bad = [{ cents: -5 }, { cents: 1.5 }, { date: "2026-02-31" }, { member_id: null }, { kind: "ausgabe" }, { member_id: "unbekannt" }];
   for (const x of bad) {
-    const r = await call(writer, "POST", "entries", { entries: [fine("ok"), fine("bad", x)] });
+    const r = await call(admin, "POST", "entries", { entries: [fine("ok"), fine("bad", x)] });
     expect(r.status, JSON.stringify(x)).toBe(400);
   }
   expect((await state(bernd)).entries).toHaveLength(2);
@@ -98,17 +98,17 @@ test("Entwicklerbereich: nur Besitzer, nur mit Passwort, Sperre nach fünf Fehlv
   expect((await state(writer)).dev).toBeNull();
   expect((await call(writer, "POST", "devset", { key })).status).toBe(403);
   expect((await call(admin, "POST", "devset", { key })).status).toBe(200);
-  expect((await call(admin, "PUT", "statuses/vorstand", { name: "Vorstand", color: 1 })).status).toBe(200);
+  expect((await call(admin, "PUT", "statuses/vorstand", { name: "Vorstand", color: 1, fines: 0 })).status).toBe(200);
   expect((await call(admin, "PUT", "roles/kasse", boss)).status).toBe(400); // Status "kasse" fehlt noch, nichts wird gespeichert
   expect((await state(bernd)).members.find((m) => m.id === "kasse")).toMatchObject({ role: "pflege", status_ids: [] });
-  await call(admin, "PUT", "statuses/kasse", { name: "Kassenwart", color: 7 });
+  await call(admin, "PUT", "statuses/kasse", { name: "Kassenwart", color: 7, fines: 0 });
   expect((await call(admin, "PUT", "roles/kasse", boss)).status).toBe(200);
   expect((await state(bernd)).members.find((m) => m.id === "kasse")).toMatchObject(boss);
 
   // Ein zweiter Admin kommt weder in den Bereich noch an das Konto des Besitzers.
   const me = (await state(admin)).me;
   expect((await call(writer, "PUT", "roles/bernd", boss)).status).toBe(403);
-  expect((await call(writer, "PUT", "statuses/x", { name: "X", color: 1 })).status).toBe(403);
+  expect((await call(writer, "PUT", "statuses/x", { name: "X", color: 1, fines: 1 })).status).toBe(403);
   expect((await call(writer, "POST", `members/${me}/code`, {})).status).toBe(403);
   expect((await call(writer, "PUT", `members/${me}`, member("Weg", 0))).status).toBe(403);
   expect((await call(writer, "POST", "devopen", { key })).status).toBe(403);
@@ -211,6 +211,45 @@ test("Profilbild und eigene Angaben", async () => {
   expect((await get(writer)).status).toBe(404);
   await call(bernd, "PUT", "profile", { birthday: "2001-01-02", email: "neu@club.test" });
   expect((await state(bernd)).members.find((m) => m.id === "bernd")).toMatchObject({ birthday: "2001-01-02", email: "neu@club.test", role: "mitglied" });
+});
+
+test("Strafen trägt nur ein, wer den passenden Status hat, und den vergibt nur der Besitzer", async () => {
+  await env.DB.exec("UPDATE members SET role = 'admin' WHERE id = 'kasse'");
+  await call(admin, "PUT", "members/frida", member("Frida"));
+  const frida = (await call("", "POST", "login", { code: (await call(admin, "POST", "members/frida/code", {})).data.code })).cookie;
+  const post = async (c: string, ...entries: unknown[]) => (await call(c, "POST", "entries", { entries })).status;
+  const pay = (id: string) => fine(id, { kind: "zahlung" });
+  // Auch ein Admin ohne den Status bucht keine Strafen, weder einzeln noch zwischen anderen Buchungen.
+  expect([await post(writer, fine("s1")), await post(writer, pay("s2"), fine("s3")), await post(writer, pay("s4"))]).toEqual([403, 403, 200]);
+  expect([await post(frida, fine("s1")), await post(admin, fine("s5"))]).toEqual([403, 200]);
+  expect((await call(writer, "PUT", "entries/s5", { voided: true })).status).toBe(403);
+
+  // Den Status bekommt man nur vom Besitzer, und nur bei offenem Entwicklerbereich.
+  const give = { role: "mitglied", status_ids: ["schrift"] };
+  for (const c of [frida, writer]) {
+    expect((await call(c, "PUT", "statuses/schrift", { name: "Schriftführer", color: 6, fines: 1 })).status).toBe(403);
+    expect((await call(c, "PUT", "roles/frida", give)).status).toBe(403);
+  }
+  expect((await call(admin, "PUT", "statuses/schrift", { name: "Schriftführer", color: 6, fines: 1 })).status).toBe(200);
+  await call(admin, "POST", "devclose", {});
+  expect((await call(admin, "PUT", "roles/frida", give)).status).toBe(403);
+  await call(admin, "POST", "devopen", { key: "a".repeat(64) });
+  expect((await call(admin, "PUT", "roles/frida", give)).status).toBe(200);
+
+  expect([await post(frida, fine("s6")), await post(frida, pay("s7")), await post(frida, fine("s8"), pay("s9"))]).toEqual([200, 403, 403]);
+  expect((await call(frida, "PUT", "entries/s5", { voided: true })).status).toBe(200);
+  expect((await call(frida, "PUT", "entries/s4", { voided: true })).status).toBe(403);
+  const ids = (await state(frida)).entries.map((e) => e.id);
+  expect(["s1", "s2", "s3", "s4", "s5", "s6", "s7", "s8", "s9"].filter((x) => ids.includes(x))).toEqual(["s4", "s6"]);
+  // Niemand kommt über einen neuen Code oder den Club-Link an dieses Profil.
+  expect((await call(writer, "POST", "members/frida/code", {})).status).toBe(403);
+  expect((await call(frida, "POST", "leave", {})).status).toBe(400);
+  await env.DB.exec("UPDATE members SET claimed = 0 WHERE id = 'frida'");
+  const { code } = (await call(admin, "POST", "joincode", {})).data;
+  expect((await call("", "POST", "join", { code, member_id: "frida" })).status).toBe(409);
+  // Ohne den Status ist das Recht sofort weg.
+  await call(admin, "PUT", "roles/frida", { role: "mitglied", status_ids: [] });
+  expect(await post(frida, fine("s1"))).toBe(403);
 });
 
 test("Admin kann sich nicht aussperren, Ehemalige verlieren den Zugang", async () => {

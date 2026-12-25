@@ -59,7 +59,7 @@ export function PhotoPicker({ id }: { id: string }) {
 
 /** Eigenes Profil. Beim ersten Anmelden erscheint es als Begrüßung. */
 export function ProfileSheet({ welcome, onClose }: { welcome?: boolean; onClose: () => void }) {
-  const { s, me, save, reload } = useClub();
+  const { s, me, fines, save, reload } = useClub();
   const [birthday, setBirthday] = useState(me.birthday);
   const [email, setEmail] = useState(me.email);
   const [code, setCode] = useState("");
@@ -77,7 +77,7 @@ export function ProfileSheet({ welcome, onClose }: { welcome?: boolean; onClose:
         {code ? <><p className="code">{code}</p><p className="hint">Gib diesen Code auf dem anderen Gerät ein. Er wird nur jetzt angezeigt, behalte ihn für dich.</p></>
           : <><p className="hint">Mit einem eigenen Code meldest du dich auch auf dem Computer an. Ein neuer Code meldet deine anderen Geräte ab.</p>
             <button type="button" className="wide" onClick={() => run(async () => setCode((await call("POST", `members/${me.id}/code`, {})).code))}>Code erstellen</button></>}</>}
-      {me.role === "mitglied" && me.id !== s.club.owner_id && <button type="button" className="link" onClick={() => run(async () => { await call("POST", "leave", {}); onClose(); await reload(); })}>Falsches Profil erwischt? Neu auswählen</button>}
+      {me.role === "mitglied" && !fines && <button type="button" className="link" onClick={() => run(async () => { await call("POST", "leave", {}); onClose(); await reload(); })}>Falsches Profil erwischt? Neu auswählen</button>}
       {error && <p className="warn" role="alert">{error}</p>}
     </Dialog>
   );

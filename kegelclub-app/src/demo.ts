@@ -1,5 +1,5 @@
 import { ApiError, type Call } from "./api.ts";
-import { fineEntries, settle, today, type NewEntry } from "../shared/logic.ts";
+import { fineEntries, finesByName, settle, today, type NewEntry } from "../shared/logic.ts";
 import type { Entry, Member, Penalty, State, Status } from "../shared/types.ts";
 
 interface ClubFile { events?: { starts_at: string }[]; name: string; info: string; dues_cents: number; statuses: Status[]; penalties: Penalty[]; members: (Omit<Member, "photo" | "claimed"> & { owner?: boolean })[] }
@@ -7,11 +7,11 @@ interface ClubFile { events?: { starts_at: string }[]; name: string; info: strin
 // Ohne lokale Clubdatei zeigt der Entwurf erfundene Personen.
 const sample: ClubFile = {
   name: "Gut Holz 09", dues_cents: 1000, info: "Beginn: jeden vierten Samstag um 16 Uhr",
-  statuses: [{ id: "vorstand", name: "Vorstand", color: 2 }, { id: "mitglied", name: "Mitglied", color: 5 }],
+  statuses: [{ id: "vorstand", name: "Vorstand", color: 2, fines: 0 }, { id: "schrift", name: "Schriftführer", color: 6, fines: 1 }, { id: "mitglied", name: "Mitglied", color: 5, fines: 0 }],
   penalties: ([["Gossenball", 50, "einer"], ["Klingeln", 100, "einer"], ["Zu spät", 200, "einer"], ["Kranzwurf", 500, "andere"], ["Unentschuldigtes Fehlen", 2000, "einer"]] as const)
     .map(([name, cents, scope], i) => ({ id: `p${i}`, name, cents, scope, active: 1, slip: 0 })),
   members: ["Andrea", "Bernd", "Claudia", "Dieter", "Frank", "Heike", "Jörg", "Kalle"].map((name, i) => ({
-    id: `m${i}`, name, real_name: "", role: i ? "mitglied" : "admin", active: 1, joined: "2024-01-01", status_ids: [i ? "mitglied" : "vorstand"], slip: 0, birthday: i % 3 ? "" : `198${i}-0${i + 1}-14`, email: "", owner: !i })),
+    id: `m${i}`, name, real_name: "", role: i ? "mitglied" : "admin", active: 1, joined: "2024-01-01", status_ids: [["vorstand", "schrift"][i] ?? "mitglied"], slip: 0, birthday: i % 3 ? "" : `198${i}-0${i + 1}-14`, email: "", owner: !i })),
 };
 const files = import.meta.glob<ClubFile>("../club.local.json", { eager: true, import: "default" });
 const club = Object.values(files)[0] ?? sample;
@@ -24,7 +24,7 @@ const owner = club.members.find((m) => m.owner)!.id;
 function build(): State {
   const members = club.members.map(({ owner: owner_, ...m }) => ({ ...m, birthday: m.birthday ?? "", email: "", photo: "", claimed: Number(!!owner_), active: 1 })).sort((a, b) => a.name.localeCompare(b.name, "de"));
   const penalties = club.penalties.map((p) => ({ ...p, active: 1 }));
-  const s: State = { me: "", dev: "neu", club: { name: club.name, dues_cents: club.dues_cents, owner_id: owner, info: club.info, join: 0 }, statuses: club.statuses, members, penalties, events: [], rsvps: [], entries: [] };
+  const s: State = { me: "", dev: "neu", club: { name: club.name, dues_cents: club.dues_cents, owner_id: owner, info: club.info, join: 0 }, statuses: club.statuses.map((x) => ({ ...x, fines: x.fines ?? finesByName(x.name) })), members, penalties, events: [], rsvps: [], entries: [] };
   let n = 0;
   const luck = members.map(() => 0.5 + rnd() * 1.3);
   const book = (list: NewEntry[]) => s.entries.push(...list.map((e) => ({ ...e, id: `e${n++}`, created_by: owner })));

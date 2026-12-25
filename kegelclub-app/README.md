@@ -45,11 +45,13 @@ Die Datei enthält Namen und Beträge und gehört nicht ins Repository.
 | Rolle | Darf |
 | --- | --- |
 | Mitglied | alles sehen, für sich zu- und absagen |
-| Eintragen | zusätzlich Strafen, Buchungen, Termine, Teilnahme und Strafenkatalog pflegen |
+| Eintragen | zusätzlich Zahlungen und Beiträge, Termine, Teilnahme und Strafenkatalog pflegen |
 | Admin | zusätzlich Mitglieder, Zugangscodes und Clubdaten verwalten |
 | Besitzer | alles, dazu der Entwicklerbereich. Das ist, wer den Club einrichtet |
 
-Der **Status** (etwa Vorstand) ist ein sichtbarer Titel und unabhängig von den Rechten. Jedes Mitglied kann mehrere haben.
+Der **Status** (etwa Vorstand) ist ein sichtbarer Titel. Jedes Mitglied kann mehrere haben.
+**Strafen** eintragen und löschen darf unabhängig von der Rolle nur, wer einen Status mit diesem Recht hat, und der Besitzer.
+Vorgesehen ist das für den Schriftführer. Einstellen lässt es sich beim jeweiligen Status.
 Beides ändert nur der Besitzer im Entwicklerbereich, der zusätzlich ein Passwort verlangt.
 Der Server speichert davon nur einen Hash und sperrt nach fünf Fehlversuchen für 15 Minuten.
 
