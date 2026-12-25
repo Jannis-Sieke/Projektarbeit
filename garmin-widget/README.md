@@ -1,10 +1,11 @@
 # Garmin Tagesaktivität (iOS-Widget und Dashboard)
 
 Homescreen-Widget und Dashboard für die kostenlose App Scriptable, mit Daten aus der
-Garmin Connect Personal API. Das Widget zeigt Schritte, Kalorien und Trainingsminuten von heute.
+Garmin Connect Personal API. Das Widget zeigt Schritte, Kalorien, Trainingsminuten
+und aktive Zeit von heute.
 Das Dashboard hat drei Bereiche:
 
-- **Heute:** Schritte, Kalorien, Training, Schritte der letzten 7 Tage
+- **Heute:** Schritte, Kalorien, Training, aktive Zeit, Schritte der letzten 7 Tage
 - **Gesundheit:** Schlaf der letzten 14 Nächte, HRV der letzten 28 Nächte
 - **Workouts:** Wochenumfang der letzten 4 Wochen, letzte 10 Einheiten
 
@@ -44,9 +45,13 @@ Bei `KALORIEN` steht `"aktiv"` für Aktivkalorien, `"gesamt"` schließt den Grun
 | Aktivkalorien | `activeKilocalories` (ohne Grundumsatz), umstellbar auf `totalKilocalories` |
 | Training | `moderateIntensityMinutes` + 2 x `vigorousIntensityMinutes` |
 | Stand | `wellnessEndTimeLocal`, letzte an Garmin übertragene Daten |
+| Aktive Zeit | `activeSeconds` + `highlyActiveSeconds`, als Stunden:Minuten |
 | Schlaf | `sleepTimeSeconds` und die Phasen Tief, Leicht, REM |
 | HRV | `lastNightAvg`, Normalbereich `balancedLow` bis `balancedUpper` |
 | Workouts | `duration`, `distance`, `averageHR` je Einheit |
+
+Garmin liefert keine Stehstunden. Die aktive Zeit ist der nächstliegende Wert,
+aber nicht dasselbe wie der Stehen-Ring der Apple Watch.
 
 ## Grenzen
 
@@ -56,6 +61,7 @@ Bei `KALORIEN` steht `"aktiv"` für Aktivkalorien, `"gesamt"` schließt den Grun
 - Das Dashboard lädt bei jedem Öffnen neu.
 - "Gestört (504)" heißt: Garmins Server hat nicht rechtzeitig geantwortet. Das Skript versucht es
   selbst erneut und weicht bei den Tageswerten notfalls auf eine zweite Abfrage aus.
+  Dann fehlt nur die aktive Zeit ("–").
 - Bleibt ein Bereich leer oder meldet "Unbekanntes Format": im Menü "Diagnose kopieren" wählen.
   Kopiert werden nur Feldnamen und Fehlermeldungen, keine Messwerte und kein Schlüssel.
 - Der API-Schlüssel läuft nach der bei Garmin gewählten Frist ab. Dann einen neuen eintragen.

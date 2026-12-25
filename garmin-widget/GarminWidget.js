@@ -47,6 +47,7 @@ const COLOR = {
   steps: new Color("#3DD6C3"),
   calories: new Color("#FF9F5A"),
   minutes: new Color("#FFD60A"),
+  active: new Color("#7FB2FF"),
 };
 
 // ---------- Daten ----------
@@ -148,7 +149,7 @@ async function getJSON(path) {
   }
 }
 
-// Zweite Garmin-Abfrage mit denselben Werten
+// Zweite Garmin-Abfrage mit denselben Werten, aber ohne aktive Zeit
 async function fetchSummaryV2(date) {
   const list = (await getJSON(`${SUMMARY_V2_PATH}?startDate=${date}&endDate=${date}`)).data || [];
   const day = list.find((d) => d.calendarDate === date) || {};
@@ -192,6 +193,7 @@ function toMetrics(raw, date) {
     activeCalories: sum(raw.activeKilocalories),
     // Garmin zählt intensive Minuten doppelt
     minutes: sum(moderate, typeof vigorous === "number" ? vigorous * 2 : null),
+    activeSeconds: sum(raw.activeSeconds, raw.highlyActiveSeconds),
     asOf: time ? time[1] : null,
   };
 }
@@ -402,6 +404,12 @@ function formatNumber(n) {
   return String(Math.round(n)).replace(/\B(?=(\d{3})+(?!\d))/g, ".");
 }
 
+function formatDuration(seconds) {
+  if (seconds === null) return "–";
+  const min = Math.floor(seconds / 60);
+  return `${Math.floor(min / 60)}:${pad(min % 60)}`;
+}
+
 function addText(stack, value, font, color) {
   const t = stack.addText(value);
   t.font = font;
@@ -412,7 +420,7 @@ function addText(stack, value, font, color) {
 }
 
 function addSymbol(stack, name, color, size) {
-  const symbol = SFSymbol.named(name);
+  const symbol = SFSymbol.named(name) || SFSymbol.named("clock.fill"); // falls iOS das Symbol nicht kennt
   if (!symbol) return;
   symbol.applyFont(Font.semiboldSystemFont(size));
   const img = stack.addImage(symbol.image);
@@ -475,6 +483,8 @@ function rowsFor(m) {
   return [
     { icon: "flame.fill", color: COLOR.calories, label: total ? "Kalorien" : "Aktivkalorien", value: formatNumber(calories), unit: "kcal" },
     { icon: "stopwatch.fill", color: COLOR.minutes, label: "Training", value: formatNumber(m.minutes), unit: "Min" },
+    // Garmin liefert keine Stehstunden, die aktive Zeit kommt dem am nächsten
+    { icon: "figure.stand", color: COLOR.active, label: "Aktive Zeit", value: formatDuration(m.activeSeconds ?? null), unit: "Std" },
   ];
 }
 
@@ -750,7 +760,8 @@ function dashboardPage(state) {
       html += `<section class="card"><h2>Schritte</h2><div class="big">${n(m.steps)} <small>von ${n(m.stepGoal)}</small></div>
         <div class="track"><i style="width:${share}%"></i></div>${m.asOf ? `<p class="note">Garmin-Stand ${esc(m.asOf)} Uhr</p>` : ""}</section>
         <div class="pair"><section class="card"><h2>Aktivkalorien</h2><div class="big">${n(m.activeCalories)}</div><p class="note">kcal, gesamt ${n(m.calories)}</p></section>
-        <section class="card"><h2>Training</h2><div class="big">${n(m.minutes)}</div><p class="note">Min, intensive doppelt</p></section></div>`;
+        <section class="card"><h2>Training</h2><div class="big">${n(m.minutes)}</div><p class="note">Min, intensive doppelt</p></section></div>
+        <section class="card"><h2>Aktive Zeit</h2><div class="big">${hm(m.activeSeconds)} <small>Std</small></div><p class="note">Zeit in Bewegung. Stehstunden misst Garmin nicht.</p></section>`;
     } else html += empty("Schritte", "today");
 
     if (days.length) {
