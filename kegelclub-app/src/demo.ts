@@ -2,7 +2,7 @@ import type { Call } from "./api.ts";
 import { fineEntries, settle, today, type NewEntry } from "../shared/logic.ts";
 import type { Entry, Member, Penalty, State, Status } from "../shared/types.ts";
 
-interface ClubFile { name: string; info: string; dues_cents: number; statuses: Status[]; penalties: Penalty[]; members: (Member & { owner?: boolean })[] }
+interface ClubFile { events?: { starts_at: string }[]; name: string; info: string; dues_cents: number; statuses: Status[]; penalties: Penalty[]; members: (Member & { owner?: boolean })[] }
 
 // Ohne lokale Clubdatei zeigt der Entwurf erfundene Personen.
 const sample: ClubFile = {
@@ -33,13 +33,16 @@ function build(): State {
     book([{ id: "", member_id: null, event_id: null, penalty_id: null, qty: 1, cause_id: null, group_id: null, ...e }]);
   const day = (offset: number) => { const d = new Date(`${today()}T12:00:00Z`); d.setUTCDate(d.getUTCDate() + offset); return d; };
   const at = (offset: number) => day(offset).toISOString().slice(0, 10);
-  const saturday = (() => { let o = -7; while (day(o).getUTCDay() !== 6) o++; return o; })();
+  // Letzter Kegelabend vor heute, im Vier-Wochen-Takt der Clubdaten.
+  const dates = (club.events ?? []).map((e) => e.starts_at.slice(0, 10));
+  const saturday = (() => { let o = -1; while (dates[0] ? (Date.parse(dates[0]) - Date.parse(at(o))) % (28 * 864e5) : day(o).getUTCDay() !== 6) o--; return o; })();
+  const ahead = dates.filter((d) => d > at(saturday)).length || 3;
   // Seltene Strafen kommen höchstens einmal je Abend vor.
   const pick = (mean: number) => (mean < 0.4 ? Number(rnd() < mean) : Math.round(rnd() * 2 * mean));
   // Wie oft eine Strafe im Mittel je Person und Abend vorkommt.
   const rate = (p: Penalty) => (/^Gossen?ball/.test(p.name) ? 3 : /^(0 Kegel|Klingeln)/.test(p.name) ? 0.8 : p.cents <= 200 ? 0.06 : p.cents <= 500 ? 0.02 : 0);
   add({ kind: "einnahme", label: "Startbestand", cents: 64000, date: at(saturday - 28 * 14) });
-  for (let k = -13; k <= 3; k++) {
+  for (let k = -13; k <= ahead; k++) {
     const date = at(saturday + 28 * k), id = `t${k + 13}`;
     const event = { id, title: "Kegelabend", kind: "kegeln" as const, starts_at: `${date}T16:00`, place: "", note: "", cancelled: 0 };
     s.events.push(event);

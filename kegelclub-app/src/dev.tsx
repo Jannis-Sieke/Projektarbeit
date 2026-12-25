@@ -62,7 +62,7 @@ function Import() {
   const [error, setError] = useState("");
   return (
     <>
-      <p className="hint">Lädt Clubname, Beitrag, Status, Strafen und Mitglieder aus einer Datei. Bereits Vorhandenes bleibt unverändert.</p>
+      <p className="hint">Lädt Clubname, Beitrag, Status, Strafen, Mitglieder und Termine aus einer Datei. Bereits Vorhandenes bleibt unverändert.</p>
       <Field label="Clubdaten (JSON-Datei)"><input id="dev-file" type="file" accept=".json,application/json" onChange={async (e) => {
         const input = e.currentTarget;
         try { setError(""); await save("POST", "import", JSON.parse(await input.files![0]!.text()), "Clubdaten importiert"); }
