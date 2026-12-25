@@ -1,16 +1,16 @@
 import { useMemo, useState } from "react";
-import { balances, byPenalty, canFine, euro, fineEntries, parseEuro, pastEvenings, penaltiesIn, present, today, hasDues } from "../shared/logic.ts";
+import { balances, byPenalty, canCash, canFine, euro, fineEntries, parseEuro, pastEvenings, penaltiesIn, present, today, hasDues } from "../shared/logic.ts";
 import type { Entry, EntryKind, EventKind, Penalty, Scope } from "../shared/types.ts";
 import { call } from "./api.ts";
 import { Columns } from "./charts.tsx";
 import { DevSheet } from "./dev.tsx";
 import { Avatar, Throw, pinsFor } from "./live.tsx";
+import { PaySheet } from "./pay.tsx";
 import { InviteSheet, PhotoPicker, ProfileSheet } from "./profile.tsx";
 import { SlipSheet } from "./slip.tsx";
 import { SettleSheet } from "./settle.tsx";
-import { Badges, Bars, Choice, Dialog, Field, Form, MemberPicker, dayParts, dayShort, monthName, useClub, type Sheet } from "./ui.tsx";
+import { Badges, Bars, Choice, Dialog, Field, Form, MemberPicker, dayParts, dayShort, monthName, useClub, type Sheet, plain } from "./ui.tsx";
 
-const plain = (cents: number) => (cents / 100).toFixed(2).replace(".", ",");
 
 const freshBatch = () => crypto.randomUUID().slice(0, 18);
 const payers: Record<Scope, string> = { einer: "", andere: "zahlen die anderen", alle: "zahlen alle" };
@@ -99,8 +99,9 @@ const help: Record<EntryKind, string> = {
   ausgabe: "Geld verlässt die Kasse, etwa für Bahnmiete oder Pokale.",
 };
 
-function BookingSheet({ memberId, kind: first = "zahlung", onClose }: { memberId?: string; kind?: EntryKind; onClose: () => void }) {
-  const { s, fines, save } = useClub();
+function BookingSheet({ memberId, kind: wish = "zahlung", onClose }: { memberId?: string; kind?: EntryKind; onClose: () => void }) {
+  const { s, writer, fines, cash, save } = useClub();
+  const mine = kinds.filter(([k]) => (k === "strafe" ? fines : k === "zahlung" ? cash : writer)), first = mine.some(([k]) => k === wish) ? wish : mine[0]![0];
   const owed = useMemo(() => balances(s.entries), [s.entries]);
   const open = (id?: string) => Math.max(0, owed.get(id ?? "") ?? 0);
   const preset = (k: EntryKind, id?: string) => (k === "beitrag" && s.club.dues_cents ? plain(s.club.dues_cents) : k === "zahlung" && open(id) ? plain(open(id)) : "");
@@ -127,7 +128,7 @@ function BookingSheet({ memberId, kind: first = "zahlung", onClose }: { memberId
   return (
     <Dialog title="Buchung" onClose={onClose}>
       <Form onSubmit={submit} label="Buchen" disabled={!cents || !date || (personal && !who.length) || !(label.trim() || fallback)}>
-        <Choice label="Art der Buchung" value={kind} options={kinds.filter(([k]) => k !== "strafe" || fines)} onChange={change} />
+        {mine.length > 1 && <Choice label="Art der Buchung" value={kind} options={mine} onChange={change} />}
         <p className="hint">{help[kind]}</p>
         {personal && <MemberPicker picked={who} onChange={pick} />}
         {!!twice.length && <p className="warn">Für {month} schon mit Beitrag belegt: {twice.map((id) => s.members.find((m) => m.id === id)!.name).join(", ")}</p>}
@@ -144,7 +145,7 @@ function BookingSheet({ memberId, kind: first = "zahlung", onClose }: { memberId
 }
 
 function MemberSheet({ id, onClose }: { id: string; onClose: () => void }) {
-  const { s, me, writer, open } = useClub();
+  const { s, me, cash, open } = useClub();
   const m = s.members.find((x) => x.id === id)!;
   const own = s.entries.filter((e) => e.member_id === id);
   const saldo = balances(own).get(id) ?? 0;
@@ -157,7 +158,7 @@ function MemberSheet({ id, onClose }: { id: string; onClose: () => void }) {
       <p className="ident"><Avatar id={m.id} big />{m.real_name && <span>{m.real_name}</span>}<Badges of={m} /></p>
       {id === me.id && <button type="button" className="wide" onClick={() => open({ type: "profile" })}>Profil bearbeiten</button>}
       <p className="figure"><strong className={saldo > 0 ? "due" : ""}>{euro(Math.abs(saldo))}</strong><span>{saldo > 0 ? "Noch offen" : saldo < 0 ? "Guthaben" : "Alles bezahlt"}</span></p>
-      {writer && <button type="button" className="primary wide" onClick={() => open({ type: "booking", memberId: id })}>Zahlung buchen</button>}
+      {cash && <button type="button" className="primary wide" onClick={() => open({ type: "booking", memberId: id })}>Zahlung buchen</button>}
       {perNight.some(Boolean) && <><h3>Strafen an den letzten Kegelabenden</h3><Columns values={perNight} names={nights.map((e) => { const d = dayParts(e.starts_at); return `${d.day}.\n${d.month}`; })} format={euro} /></>}
       <h3>Strafen {year}</h3>
       {fines.length ? <Bars stacked bars={fines} format={euro} detail={(b) => `${(b as (typeof fines)[number]).qty}×`} /> : <p className="hint">Noch keine Strafen in diesem Jahr.</p>}
@@ -168,7 +169,7 @@ function MemberSheet({ id, onClose }: { id: string; onClose: () => void }) {
 }
 
 export function EntryList({ entries, hideName, readOnly }: { entries: Entry[]; hideName?: boolean; readOnly?: boolean }) {
-  const { s, writer, fines, save } = useClub();
+  const { s, writer, fines, cash, save } = useClub();
   const name = (id: string | null) => s.members.find((m) => m.id === id)?.name;
   if (!entries.length) return <p className="hint">Noch keine Buchungen.</p>;
   return (
@@ -181,7 +182,7 @@ export function EntryList({ entries, hideName, readOnly }: { entries: Entry[]; h
           <li key={e.id}>
             <span><b>{who ?? what}</b><small>{who ? `${what}, ` : ""}{dayShort(e.date)}</small></span>
             <span className={`num ${plus ? "plus" : ""}`}>{plus ? "+ " : e.kind === "ausgabe" ? "− " : ""}{euro(e.cents)}</span>
-            {(e.kind === "strafe" ? fines : writer) && !readOnly && <button type="button" className="quiet" aria-label={`${what} ${who ?? ""} löschen`} onClick={() => save("PUT", `entries/${e.id}`, { voided: true }, `${what} gelöscht`, ["PUT", `entries/${e.id}`, { voided: false }])}>Löschen</button>}
+            {(e.kind === "strafe" ? fines : e.kind === "zahlung" ? cash : writer) && !readOnly && <button type="button" className="quiet" aria-label={`${what} ${who ?? ""} löschen`} onClick={() => save("PUT", `entries/${e.id}`, { voided: true }, `${what} gelöscht`, ["PUT", `entries/${e.id}`, { voided: false }])}>Löschen</button>}
           </li>
         );
       })}
@@ -262,7 +263,7 @@ function EditMemberSheet({ id, onClose }: { id?: string; onClose: () => void }) 
           <p className="hint">Ein neuer Code ersetzt den alten und meldet {old.name} auf anderen Geräten ab.</p>
           <button type="button" className="wide" onClick={newCode}>Neuen Zugangscode erstellen</button>
         </>}
-        {!!old.claimed && old.role === "mitglied" && !canFine(s, old) && old.id !== me.id && <button type="button" className="link" onClick={async () => { if (await save("POST", `members/${key}/release`, {}, `Das Profil ${old.name} ist wieder frei`)) onClose(); }}>Abmelden und Profil wieder zur Auswahl freigeben</button>}
+        {!!old.claimed && old.role === "mitglied" && !canFine(s, old) && !canCash(s, old) && old.id !== me.id && <button type="button" className="link" onClick={async () => { if (await save("POST", `members/${key}/release`, {}, `Das Profil ${old.name} ist wieder frei`)) onClose(); }}>Abmelden und Profil wieder zur Auswahl freigeben</button>}
         {error && <p className="warn" role="alert">{error}</p>}
       </>}
     </Dialog>
@@ -318,6 +319,7 @@ export function Sheets({ sheet, onClose }: { sheet: Sheet; onClose: () => void }
     case "editMember": return <EditMemberSheet id={sheet.id} onClose={onClose} />;
     case "penalty": return <PenaltySheet id={sheet.id} onClose={onClose} />;
     case "profile": return <ProfileSheet welcome={sheet.welcome} onClose={onClose} />;
+    case "pay": return <PaySheet onClose={onClose} />;
     case "invite": return <InviteSheet onClose={onClose} />;
     case "slip": return <SlipSheet eventId={sheet.eventId} onClose={onClose} />;
     case "settle": return <SettleSheet eventId={sheet.eventId} onClose={onClose} />;

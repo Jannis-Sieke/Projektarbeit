@@ -6,7 +6,9 @@ export type RsvpStatus = "ja" | "nein" | "offen";
 export type Scope = "einer" | "andere" | "alle";
 
 export interface Club { name: string; dues_cents: number; owner_id: string; info: string; /** Ob gerade ein gemeinsamer Club-Link gilt. */ join: number }
-export interface Status { id: string; name: string; color: number; /** Darf Strafen eintragen und löschen. */ fines: number }
+export interface Status { id: string; name: string; color: number; /** Darf Strafen eintragen und löschen. */ fines: number; /** Prüft und bucht Zahlungen. */ cash: number }
+/** Von einem Mitglied gemeldete Zahlung. Erst die Bestätigung bucht sie. */
+export interface Payment { id: string; member_id: string; cents: number; date: string; note: string; state: "offen" | "bestaetigt" | "abgelehnt"; reason: string; checked_by: string | null }
 export interface Member {
   id: string;
   /** Clubname, wird überall angezeigt. */
@@ -36,4 +38,6 @@ export interface State {
   statuses: Status[];
   me: string; club: Club; members: Member[]; penalties: Penalty[];
   events: ClubEvent[]; rsvps: Rsvp[]; entries: Entry[];
+  /** Neueste zuerst. Der Kassenwart sieht alle, sonst jeder nur die eigenen. */
+  payments: Payment[];
 }

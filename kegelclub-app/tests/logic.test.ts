@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { attendance, balances, birthdays, byMonth, cash, cashHistory, fineEntries, parseEuro, priciest, ranking, settle, slipColumns, slipRows, specials } from "../shared/logic.ts";
+import { evening, attendance, balances, birthdays, byMonth, cash, cashHistory, fineEntries, parseEuro, priciest, ranking, settle, slipColumns, slipRows, specials } from "../shared/logic.ts";
 import type { ClubEvent, Entry, Member, Penalty } from "../shared/types.ts";
 
 const e = (kind: Entry["kind"], member_id: string | null, cents: number, x: Partial<Entry> = {}): Entry =>
@@ -79,4 +79,12 @@ test("Geburtstage: ab heute, dann nächstes Jahr, auch am 29. Februar", () => {
   const list = [m("a", { birthday: "2005-01-06" }), m("b", { birthday: "2004-12-25" }), m("c", { birthday: "2004-02-29" }), m("d"), m("e", { birthday: "2000-01-01", active: 0 })];
   expect(birthdays(list, "2026-12-25").map((x) => [x.member.id, x.date, x.age])).toEqual([["b", "2026-12-25", 22], ["a", "2027-01-06", 22], ["c", "2027-02-28", 23]]);
   expect(birthdays(list, "2028-02-01")[0]!.date).toBe("2028-02-29");
+});
+
+test("Gesamtstrafe je Abend zählt die einzelnen Strafen zusammen", () => {
+  const e = (x: object) => ({ id: "", kind: "strafe", member_id: "a", event_id: "t1", penalty_id: null, label: "Pudel", qty: 1, cents: 50, date: "2026-01-01", cause_id: null, group_id: null, created_by: "a", ...x }) as Parameters<typeof evening>[0][number];
+  expect(evening([e({ qty: 3, cents: 150 }), e({}), e({ label: "Kranz", cents: 500 }), e({ member_id: "b" }), e({ event_id: "t2" }), e({ kind: "beitrag" })], "t1")).toEqual([
+    { id: "a", count: 5, total: 700, items: [{ label: "Kranz", qty: 1, cents: 500 }, { label: "Pudel", qty: 4, cents: 200 }] },
+    { id: "b", count: 1, total: 50, items: [{ label: "Pudel", qty: 1, cents: 50 }] },
+  ]);
 });

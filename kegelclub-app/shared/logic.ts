@@ -3,8 +3,19 @@ import type { ClubEvent, Entry, Member, Penalty, Role, Rsvp, State } from "./typ
 export const canWrite = (role: Role) => role === "admin" || role === "pflege";
 /** Strafen trägt nur ein, wer einen Status mit diesem Recht hat, und der Besitzer. */
 export const canFine = (s: State, m: Member) => m.id === s.club.owner_id || s.statuses.some((x) => x.fines && m.status_ids.includes(x.id));
-/** Clubdateien ohne eigene Angabe: Der Schriftführer trägt die Strafen ein. */
-export const finesByName = (name: string) => Number(name === "Schriftführer");
+/** Zahlungen prüft und bucht nur, wer einen Status mit diesem Recht hat, und der Besitzer. */
+export const canCash = (s: State, m: Member) => m.id === s.club.owner_id || s.statuses.some((x) => x.cash && m.status_ids.includes(x.id));
+/** Clubdateien ohne eigene Angabe: Diese beiden Status bringen ihre Funktion mit. */
+export const rightsByName = (name: string) => ({ fines: Number(name === "Schriftführer"), cash: Number(name === "Kassenwart") });
+
+/** Gesamtstrafe je Mitglied an einem Abend, mit den einzelnen Strafen dahinter. */
+export function evening(entries: Entry[], eventId: string) {
+  const own = Map.groupBy(entries.filter((e) => e.kind === "strafe" && e.event_id === eventId && e.member_id), (e) => e.member_id!);
+  return [...own].map(([id, list]) => {
+    const items = [...Map.groupBy(list, (e) => e.label)].map(([label, x]) => ({ label, qty: x.reduce((n, e) => n + e.qty, 0), cents: x.reduce((n, e) => n + e.cents, 0) })).sort((a, b) => b.cents - a.cents);
+    return { id, items, count: items.reduce((n, x) => n + x.qty, 0), total: items.reduce((n, x) => n + x.cents, 0) };
+  });
+}
 
 const berlin = new Intl.DateTimeFormat("sv-SE", { timeZone: "Europe/Berlin" });
 /** Heutiges Datum in Deutschland, unabhängig von der Zeitzone des Servers. */

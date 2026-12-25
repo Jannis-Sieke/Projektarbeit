@@ -46,15 +46,17 @@ function StatusEditor({ status, onDone }: { status?: Status; onDone: () => void 
   const [name, setName] = useState(status?.name ?? "");
   const [color, setColor] = useState(status?.color ?? s.statuses.length % 8);
   const [fines, setFines] = useState(status?.fines ?? 0);
+  const [cash, setCash] = useState(status?.cash ?? 0);
   const used = s.members.filter((m) => m.status_ids.includes(id)).length;
   return (
-    <Form label="Status speichern" disabled={!name.trim()} onSubmit={async () => { if (await save("PUT", `statuses/${id}`, { name, color, fines }, "Status gespeichert")) onDone(); }}
+    <Form label="Status speichern" disabled={!name.trim()} onSubmit={async () => { if (await save("PUT", `statuses/${id}`, { name, color, fines, cash }, "Status gespeichert")) onDone(); }}
       extra={status ? <button type="button" onClick={async () => { if (await save("DELETE", `statuses/${id}`, {}, `Status „${status.name}“ gelöscht`)) onDone(); }}>{used ? `Löschen (${used} betroffen)` : "Löschen"}</button> : <button type="button" onClick={onDone}>Abbrechen</button>}>
       <Field label="Bezeichnung"><input id="st-name" maxLength={30} value={name} onChange={(e) => setName(e.target.value)} placeholder="Zum Beispiel Vorstand" /></Field>
       <div className="swatches" role="group" aria-label="Farbe">{[0, 1, 2, 3, 4, 5, 6, 7].map((c) => (
-        <button type="button" key={c} aria-pressed={c === color} aria-label={`Farbe ${c + 1}`} onClick={() => setColor(c)}><Badge status={{ id: "", name: name || "Aa", color: c, fines: 0 }} /></button>
+        <button type="button" key={c} aria-pressed={c === color} aria-label={`Farbe ${c + 1}`} onClick={() => setColor(c)}><Badge status={{ id: "", name: name || "Aa", color: c, fines: 0, cash: 0 }} /></button>
       ))}</div>
       <label className="switch"><input id="st-fines" type="checkbox" checked={!!fines} onChange={(e) => setFines(Number(e.target.checked))} /><span><b>Darf Strafen eintragen</b>Und auch wieder löschen. Ohne einen solchen Status kannst nur du das.</span></label>
+      <label className="switch"><input id="st-cash" type="checkbox" checked={!!cash} onChange={(e) => setCash(Number(e.target.checked))} /><span><b>Prüft Zahlungen</b>Bestätigt gemeldete Zahlungen und trägt selbst welche ein.</span></label>
     </Form>
   );
 }
@@ -83,6 +85,8 @@ export function DevSheet({ onClose }: { onClose: () => void }) {
   const [edit, setEdit] = useState<string | null>(null);
   const [who, setWho] = useState<string | null>(null);
   const [part, setPart] = useState<"spieler" | "status" | "system">("spieler");
+  const power = (x: Status) => !!(x.fines || x.cash);
+  const free = s.statuses.filter((x) => power(x) && !s.members.some((m) => m.active && m.status_ids.includes(x.id)));
   if (s.dev !== "offen") return (
     <Dialog title="Entwicklerbereich" onClose={onClose}>
       <p className="hint">{s.dev === "neu" ? "Leg jetzt dein Passwort fest. Nur du kennst es, und niemand kann es auslesen." : "Dieser Bereich ist nur für dich. Nach 30 Minuten sperrt er sich wieder."}</p>
@@ -93,7 +97,8 @@ export function DevSheet({ onClose }: { onClose: () => void }) {
     <Dialog title="Entwicklerbereich" onClose={onClose}>
       <Choice label="Abschnitt" value={part} options={[["spieler", "Spieler"], ["status", "Status"], ["system", "System"]]} onChange={setPart} />
       {part === "spieler" && <>
-        <p className="hint">Tippe auf den Status, um ihn zu ändern. Jeder kann mehrere haben. Strafen eintragen darf nur, wer Schriftführer ist. Die Rechte daneben regeln alles andere, etwa Zahlungen und Termine.</p>
+        <p className="hint">Tippe auf den Status, um ihn zu ändern. Jeder kann mehrere haben. Der Schriftführer trägt Strafen ein, der Kassenwart prüft Zahlungen. Die Funktion wechselt mit dem Status. Die Rechte daneben regeln den Rest, etwa Termine und Ausgaben.</p>
+        {!!free.length && <p className="warn">Noch nicht vergeben: {free.map((x) => x.name).join(", ")}. Bis dahin übernimmst du das.</p>}
         <ul className="players">{s.members.filter((m) => m.active).map((m) => (
           <li key={m.id}>
             <span className="names"><b>{m.name}</b>{m.real_name && <small>{m.real_name}</small>}</span>
@@ -105,13 +110,13 @@ export function DevSheet({ onClose }: { onClose: () => void }) {
               </select>}
             {who === m.id && <div className="chips" role="group" aria-label={`Status für ${m.name}`}>{s.statuses.map((x) => {
               const on = m.status_ids.includes(x.id);
-              return <button type="button" key={x.id} aria-pressed={on} onClick={() => save("PUT", `roles/${m.id}`, { role: m.role, status_ids: on ? m.status_ids.filter((y) => y !== x.id) : [...m.status_ids, x.id] })}>{x.name}</button>;
-            })}</div>}
+              return <button type="button" key={x.id} aria-pressed={on} disabled={power(x) && !m.claimed && !on && m.id !== me.id} onClick={() => save("PUT", `roles/${m.id}`, { role: m.role, status_ids: on ? m.status_ids.filter((y) => y !== x.id) : [...m.status_ids, x.id] })}>{x.name}</button>;
+            })}{!m.claimed && m.id !== me.id && <p className="hint">Schriftführer oder Kassenwart kann {m.name} werden, sobald das Profil angemeldet ist.</p>}</div>}
           </li>
         ))}</ul>
       </>}
       {part === "status" && (edit !== null ? <StatusEditor key={edit} status={s.statuses.find((x) => x.id === edit)} onDone={() => setEdit(null)} /> : <>
-        <ul className="rows">{s.statuses.map((x) => <li key={x.id}><div><Badge status={x} /><span>{s.members.filter((m) => m.status_ids.includes(x.id) && m.active).length} Spieler{!!x.fines && ", trägt Strafen ein"}</span></div>
+        <ul className="rows">{s.statuses.map((x) => <li key={x.id}><div><Badge status={x} /><span>{s.members.filter((m) => m.status_ids.includes(x.id) && m.active).length} Spieler{!!x.fines && ", trägt Strafen ein"}{!!x.cash && ", prüft Zahlungen"}</span></div>
           <button type="button" className="quiet" aria-label={`${x.name} bearbeiten`} onClick={() => setEdit(x.id)}>Bearbeiten</button></li>)}</ul>
         <button type="button" className="wide" onClick={() => setEdit("")}>Neuer Status</button>
       </>)}

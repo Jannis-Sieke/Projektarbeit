@@ -1,5 +1,5 @@
 import { ApiError, type Call } from "./api.ts";
-import { fineEntries, finesByName, settle, today, type NewEntry } from "../shared/logic.ts";
+import { balances, fineEntries, rightsByName, settle, today, type NewEntry } from "../shared/logic.ts";
 import type { Entry, Member, Penalty, State, Status } from "../shared/types.ts";
 
 interface ClubFile { events?: { starts_at: string }[]; name: string; info: string; dues_cents: number; statuses: Status[]; penalties: Penalty[]; members: (Omit<Member, "photo" | "claimed"> & { owner?: boolean })[] }
@@ -7,7 +7,7 @@ interface ClubFile { events?: { starts_at: string }[]; name: string; info: strin
 // Ohne lokale Clubdatei zeigt der Entwurf erfundene Personen.
 const sample: ClubFile = {
   name: "Gut Holz 09", dues_cents: 1000, info: "Beginn: jeden vierten Samstag um 16 Uhr",
-  statuses: [{ id: "vorstand", name: "Vorstand", color: 2, fines: 0 }, { id: "schrift", name: "Schriftführer", color: 6, fines: 1 }, { id: "mitglied", name: "Mitglied", color: 5, fines: 0 }],
+  statuses: [{ id: "vorstand", name: "Vorstand", color: 2, fines: 0, cash: 0 }, { id: "schrift", name: "Schriftführer", color: 6, fines: 1, cash: 0 }, { id: "mitglied", name: "Mitglied", color: 5, fines: 0, cash: 0 }],
   penalties: ([["Gossenball", 50, "einer"], ["Klingeln", 100, "einer"], ["Zu spät", 200, "einer"], ["Kranzwurf", 500, "andere"], ["Unentschuldigtes Fehlen", 2000, "einer"]] as const)
     .map(([name, cents, scope], i) => ({ id: `p${i}`, name, cents, scope, active: 1, slip: 0 })),
   members: ["Andrea", "Bernd", "Claudia", "Dieter", "Frank", "Heike", "Jörg", "Kalle"].map((name, i) => ({
@@ -22,9 +22,9 @@ const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
 const owner = club.members.find((m) => m.owner)!.id;
 
 function build(): State {
-  const members = club.members.map(({ owner: owner_, ...m }) => ({ ...m, birthday: m.birthday ?? "", email: "", photo: "", claimed: Number(!!owner_), active: 1 })).sort((a, b) => a.name.localeCompare(b.name, "de"));
+  const members = club.members.map(({ owner: _, ...m }) => ({ ...m, birthday: m.birthday ?? "", email: "", photo: "", claimed: 1, active: 1 })).sort((a, b) => a.name.localeCompare(b.name, "de"));
   const penalties = club.penalties.map((p) => ({ ...p, active: 1 }));
-  const s: State = { me: "", dev: "neu", club: { name: club.name, dues_cents: club.dues_cents, owner_id: owner, info: club.info, join: 0 }, statuses: club.statuses.map((x) => ({ ...x, fines: x.fines ?? finesByName(x.name) })), members, penalties, events: [], rsvps: [], entries: [] };
+  const s: State = { me: "", dev: "neu", club: { name: club.name, dues_cents: club.dues_cents, owner_id: owner, info: club.info, join: 0 }, statuses: club.statuses.map((x) => ({ ...x, ...rightsByName(x.name) })), members, penalties, events: [], rsvps: [], entries: [], payments: [] };
   let n = 0;
   const luck = members.map(() => 0.5 + rnd() * 1.3);
   const book = (list: NewEntry[]) => s.entries.push(...list.map((e) => ({ ...e, id: `e${n++}`, created_by: owner })));
@@ -68,6 +68,8 @@ function build(): State {
     }
     if (k === -6) add({ kind: "ausgabe", label: "Kegeltour", cents: 210000, date: at(saturday + 28 * k + 14) });
   }
+  const owed = balances(s.entries), someone = members.filter((m) => m.id !== owner && (owed.get(m.id) ?? 0) > 0);
+  s.payments = someone.slice(0, 2).map((m, i) => ({ id: `z${i}`, member_id: m.id, cents: i ? Math.max(50, owed.get(m.id)! - 500) : owed.get(m.id)!, date: at(-1 - i), note: i ? "Überwiesen" : "Bar beim Kegeln", state: "offen", reason: "", checked_by: null }));
   s.entries.reverse().sort((a, b) => b.date.localeCompare(a.date));
   return s;
 }
@@ -89,6 +91,15 @@ export const call: Call = async (method, path, body: any) => {
   if (what === "photo" && body) put(s.members, { id, photo: body.data });
   else if (what === "profile") put(s.members, { id: s.me, ...body });
   else if (what === "joincode") { s.club.join = body.off ? 0 : 1; return { code: body.off ? "" : "DEMO-CLUB-2345" }; }
+  else if (what === "payments") {
+    const p = s.payments.find((x) => x.id === id);
+    if (method === "POST") s.payments = [{ ...body, member_id: s.me, date: today(), state: "offen", reason: "", checked_by: null }, ...s.payments];
+    else if (method === "DELETE") s.payments = s.payments.filter((x) => x !== p);
+    else if (p) {
+      put(s.payments, { id, state: body.ok ? "bestaetigt" : "abgelehnt", reason: body.reason, checked_by: s.me });
+      if (body.ok) s.entries = [{ id: `z-${id}`, kind: "zahlung" as const, member_id: p.member_id, event_id: null, penalty_id: null, label: "Zahlung", qty: 1, cents: p.cents, date: p.date, cause_id: null, group_id: null, created_by: s.me }, ...s.entries].sort((a, b) => b.date.localeCompare(a.date));
+    }
+  }
   else if (action === "release") put(s.members, { id, claimed: 0 });
   else if (method === "POST" && what === "entries") s.entries.unshift(...body.entries.map((e: Entry) => ({ ...e, created_by: s.me })));
   else if (what === "entries") {

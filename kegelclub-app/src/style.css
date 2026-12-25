@@ -356,3 +356,10 @@ nav a[aria-current] { color: var(--accent) } .mark::before { background: var(--a
 /* Wischen: Die Nachbarseite hängt neben der aktuellen und ist beim Ziehen sofort fertig zu sehen. */
 .stage { overflow-x: clip } .pager { position: relative } .pager > main { touch-action: pan-y pinch-zoom } main[data-side] { position: absolute; width: 100% }
 main[data-dir="swipe"] :not(.bubbles i, .pins *) { animation: none !important }
+
+/* Gesamtstrafe am Abend und Prüfung der Zahlungen */
+.items { display: grid; gap: 6px; font-size: 15px } .items li { display: flex; justify-content: space-between; gap: 12px } .items .num { font-weight: 500; color: var(--dim) }
+.sums summary > .num { margin-inline-start: auto } .sums .items { padding: 2px 0 16px 46px }
+.checks { display: grid; gap: 12px } .check { display: grid; gap: 10px; padding: 14px; border: 1px solid var(--line); border-radius: 12px; background: var(--soft) }
+.check .with { display: flex; align-items: center; gap: 12px } .check .with > span:not(.avatar) { flex: 1; display: grid } .check strong { font-size: 20px }
+.grid > .todo { border-color: var(--accent) }

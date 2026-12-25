@@ -45,13 +45,16 @@ Die Datei enthält Namen und Beträge und gehört nicht ins Repository.
 | Rolle | Darf |
 | --- | --- |
 | Mitglied | alles sehen, für sich zu- und absagen |
-| Eintragen | zusätzlich Zahlungen und Beiträge, Termine, Teilnahme und Strafenkatalog pflegen |
+| Eintragen | zusätzlich Beiträge, Einnahmen und Ausgaben, Termine, Teilnahme und Strafenkatalog pflegen |
 | Admin | zusätzlich Mitglieder, Zugangscodes und Clubdaten verwalten |
 | Besitzer | alles, dazu der Entwicklerbereich. Das ist, wer den Club einrichtet |
 
 Der **Status** (etwa Vorstand) ist ein sichtbarer Titel. Jedes Mitglied kann mehrere haben.
 **Strafen** eintragen und löschen darf unabhängig von der Rolle nur, wer einen Status mit diesem Recht hat, und der Besitzer.
-Vorgesehen ist das für den Schriftführer. Einstellen lässt es sich beim jeweiligen Status.
+Vorgesehen ist das für den Schriftführer. **Zahlungen** prüft und bucht genauso nur der Kassenwart.
+Mitglieder melden selbst, dass sie bezahlt haben. Erst die Bestätigung senkt den offenen Betrag.
+Welcher Status welche Funktion hat, steht beim jeweiligen Status. Vergeben lässt er sich an alle, die sich schon angemeldet haben.
+Der Import legt beide Status an, vergibt sie aber nicht.
 Beides ändert nur der Besitzer im Entwicklerbereich, der zusätzlich ein Passwort verlangt.
 Der Server speichert davon nur einen Hash und sperrt nach fünf Fehlversuchen für 15 Minuten.
 

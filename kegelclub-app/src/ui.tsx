@@ -14,11 +14,12 @@ export type Sheet =
   | { type: "slip"; eventId: string }
   | { type: "profile"; welcome?: boolean }
   | { type: "invite" }
+  | { type: "pay" }
   | { type: "dev" }
   | { type: "club" };
 
 export interface Ctx {
-  s: State; me: Member; writer: boolean; /** Darf Strafen eintragen. */ fines: boolean; admin: boolean;
+  s: State; me: Member; writer: boolean; /** Darf Strafen eintragen. */ fines: boolean; /** Darf Zahlungen prüfen und buchen. */ cash: boolean; admin: boolean;
   open: (sheet: Sheet | null) => void;
   reload: () => Promise<void>;
   /** Schickt eine Änderung, lädt neu und meldet das Ergebnis. true bei Erfolg. */
@@ -71,6 +72,8 @@ export function Field({ label, hint, children }: { label: string; hint?: string;
   return <label className="field"><span>{label}</span>{children}{hint && <small>{hint}</small>}</label>;
 }
 
+/** Betrag für ein Eingabefeld, ohne Eurozeichen. */
+export const plain = (cents: number) => (cents / 100).toFixed(2).replace(".", ",");
 export const Icon = ({ d }: { d: string }) => <svg className="ico" viewBox="0 0 24 24" aria-hidden="true"><path d={d} pathLength={1} /></svg>;
 /** Stift zum Bearbeiten, spart in Listen das wiederholte Wort. */
 export const EditButton = ({ label, onClick }: { label: string; onClick: () => void }) => (

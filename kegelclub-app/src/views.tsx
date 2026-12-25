@@ -1,8 +1,9 @@
 import { useState, type ReactNode } from "react";
-import { birthdays, canFine, needsSettle, tracked, attendance, balances, byMonth, byPenalty, cash, cashHistory, euro, pastEvenings, penaltiesIn, priciest, ranking, specials, today, years } from "../shared/logic.ts";
+import { birthdays, canCash, canFine, needsSettle, tracked, attendance, balances, byMonth, byPenalty, cash, cashHistory, euro, pastEvenings, penaltiesIn, priciest, ranking, specials, today, years } from "../shared/logic.ts";
 import type { ClubEvent, Entry, EntryKind, RsvpStatus } from "../shared/types.ts";
 import { call, isDemo } from "./api.ts";
 import { Avatar, Count, Faces, MiniColumns, MiniLine, Bubbles, LiveLogo, PinRow, Podium } from "./live.tsx";
+import { Checks, EveningAll, MyEvening, MyPayment } from "./pay.tsx";
 import { EntryList } from "./sheets.tsx";
 import { Columns, Heat, Line } from "./charts.tsx";
 import { Badges, Bars, Choice, EditButton, Icon, Top, dayLong, dayMonth, dayParts, dayShort, useClub } from "./ui.tsx";
@@ -61,7 +62,8 @@ const inDays = (date: string) => { const n = daysTo(date); return n === 0 ? "Heu
 const upcoming = (events: ClubEvent[]) => events.filter((e) => e.starts_at.slice(0, 10) >= today());
 
 export function Home({ sub }: { sub: string }) {
-  const { s, me, fines, admin, open } = useClub();
+  const { s, me, fines, cash: mayCash, admin, open } = useClub();
+  const waiting = mayCash ? s.payments.filter((p) => p.state === "offen").length : 0;
   const saldo = balances(s.entries).get(me.id) ?? 0;
   const next = upcoming(s.events).find((e) => !e.cancelled);
   const year = today().slice(0, 4);
@@ -74,6 +76,7 @@ export function Home({ sub }: { sub: string }) {
   const last = pastEvenings(s.events, "").at(-1);
   const party = birthdays(s.members, today()).filter((b) => daysTo(b.date) <= 14);
   const parts: Part[] = [
+    { id: "abend", name: "Strafen vom Abend", icon: "columns", note: "Gesamt je Spieler", body: <EveningAll /> },
     { id: "strafen", name: "Meiste Strafen", icon: "cup", note: `Top 5 in ${year}`, body: <>
       {top.length ? <Ranking bars={top} format={euro} /> : <p className="hint">In diesem Jahr gibt es noch keine Strafen.</p>}
       <a className="link" href="#statistik/rangliste">Zur ganzen Rangliste</a></> },
@@ -110,6 +113,7 @@ export function Home({ sub }: { sub: string }) {
             </p>
           </section>
         )}
+        {waiting > 0 && <section className="todo"><h2>{waiting === 1 ? "Eine Zahlung wartet" : `${waiting} Zahlungen warten`} auf deine Prüfung</h2><a className="link" href="#kasse/pruefen">Jetzt prüfen</a></section>}
         <section className={next ? "hero" : ""}>
           {next && <Bubbles n={11} />}
           <h2>{next ? next.title : "Nächster Termin"}</h2>
@@ -120,6 +124,8 @@ export function Home({ sub }: { sub: string }) {
             <a className="link" href="#termine/kommende">{yes === 1 ? "1 Zusage" : `${yes} Zusagen`} ansehen</a>
           </> : <p className="hint">Es ist noch kein Termin geplant.</p>}
         </section>
+        <MyEvening />
+        <MyPayment />
         {!!party.length && <section className="party">{party.map(({ member, date, age }) => (
           <a key={member.id} href="#termine/geburtstage"><Avatar id={member.id} big /><span><b>{member.name} wird {age}</b><small>{inDays(date)}{daysTo(date) > 0 && `, am ${dayMonth(date)}`}</small></span><Icon d={icons.cake} /></a>))}</section>}
       </div>
@@ -143,7 +149,7 @@ const summary = (entries: Entry[]) => plural.map(([kind, name]) => {
 }).filter(Boolean).join(", ");
 
 export function Money({ sub }: { sub: string }) {
-  const { s, me, writer, open } = useClub();
+  const { s, me, writer, cash: mayCash, open } = useClub();
   const [filter, setFilter] = useState<EntryKind | "">("");
   const [limit, setLimit] = useState(5);
   const [copied, setCopied] = useState("");
@@ -157,10 +163,12 @@ export function Money({ sub }: { sub: string }) {
   const days = [...Map.groupBy(list, (e) => e.date)];
   const copy = () => navigator.clipboard.writeText(`Offene Beträge, Stand ${dayShort(today())}:\n${due.map((b) => `${b.name}: ${euro(b.value)}`).join("\n")}`)
     .then(() => setCopied("Liste kopiert"), () => setCopied("Kopieren ging nicht"));
+  const waiting = s.payments.filter((p) => p.state === "offen").length;
   const parts: Part[] = [
+    ...(mayCash ? [{ id: "pruefen", name: "Zahlungen prüfen", icon: "check" as const, note: waiting ? `${waiting} ${waiting === 1 ? "wartet" : "warten"} auf dich` : "Alles geprüft", body: <Checks /> }] : []),
     { id: "offen", name: "Wer noch zahlen muss", icon: "wallet", note: due.length ? `${due.length} offen` : "Alle haben bezahlt", body: <>
           {due.length ? <>
-            <Bars bars={due} format={euro} onPick={(id) => open(writer ? { type: "booking", memberId: id } : { type: "member", id })} />
+            <Bars bars={due} format={euro} onPick={(id) => open(mayCash ? { type: "booking", memberId: id } : { type: "member", id })} />
             <button type="button" className="link" onClick={copy}>{copied || "Als Liste für den Gruppenchat kopieren"}</button>
           </> : <p className="hint">Alle haben bezahlt.</p>}
           {!!credit.length && <p className="hint">Guthaben: {credit.map((b) => `${b.name} ${euro(-b.value)}`).join(", ")}</p>}</> },
@@ -180,8 +188,8 @@ export function Money({ sub }: { sub: string }) {
   ];
   return (
     <Page tab="kasse" title="Kasse" sub={sub} parts={parts} extra={[{ name: "Dein Konto", icon: "list", note: "Strafen und Zahlungen", onOpen: () => open({ type: "member", id: me.id }) }]}>
-      <Top title="Kasse">{writer && <p className="actions">
-        <button type="button" onClick={() => open({ type: "booking", kind: "beitrag" })}>Beiträge</button>
+      <Top title="Kasse">{(writer || mayCash) && <p className="actions">
+        {writer && <button type="button" onClick={() => open({ type: "booking", kind: "beitrag" })}>Beiträge</button>}
         <button type="button" className="primary" onClick={() => open({ type: "booking" })}>Neue Buchung</button>
       </p>}</Top>
       <section className="stats">
@@ -189,6 +197,7 @@ export function Money({ sub }: { sub: string }) {
         <p className="figure"><strong><Count id="offen" value={total} format={euro} /></strong><span>Noch offen</span></p>
         <p className="figure"><strong>{Math.round(share * 100)} %</strong><span>Bezahlt</span><i className="track"><i style={{ width: `${share * 100}%` }} /></i></p>
       </section>
+      <div className="grid"><MyPayment /></div>
     </Page>
   );
 }
@@ -333,7 +342,7 @@ export function ClubView({ sub }: { sub: string }) {
     { id: "mitglieder", name: "Mitglieder", icon: "people", note: `${s.members.filter((m) => m.active).length} Spieler`, art: <Faces of={s.members.filter((m) => m.active)} max={3} />, body: <>
           <ul className="rows">{members.map((m) => <li key={m.id} className={m.active ? "" : "off"}>
             <button type="button" onClick={() => open({ type: "member", id: m.id })}><Avatar id={m.id} /><span className="names"><b>{m.name}</b>{m.real_name && <small>{m.real_name}</small>}</span>{m.active ? <Badges of={m} /> : <span>Ehemalig</span>}</button>
-            {admin && (s.dev || m.id === me.id || (m.role !== "admin" && !canFine(s, m))) && <EditButton label={`${m.name} verwalten`} onClick={() => open({ type: "editMember", id: m.id })} />}
+            {admin && (s.dev || m.id === me.id || (m.role !== "admin" && !canFine(s, m) && !canCash(s, m))) && <EditButton label={`${m.name} verwalten`} onClick={() => open({ type: "editMember", id: m.id })} />}
           </li>)}</ul>
           {admin && <button type="button" onClick={() => open({ type: "editMember" })}>Mitglied hinzufügen</button>}
           {toggle(s.members, "Ehemalige")}</> },

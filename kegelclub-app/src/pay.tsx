@@ -1,0 +1,121 @@
+import { useState } from "react";
+import { balances, euro, evening, parseEuro, pastEvenings } from "../shared/logic.ts";
+import type { Payment } from "../shared/types.ts";
+import { Avatar } from "./live.tsx";
+import { Dialog, Field, Form, dayShort, plain, useClub } from "./ui.tsx";
+
+/** Eigener offener Betrag und der Stand der gemeldeten Zahlung. */
+export function MyPayment() {
+  const { s, me, open, save } = useClub();
+  const owed = balances(s.entries).get(me.id) ?? 0;
+  const mine = s.payments.filter((p) => p.member_id === me.id), waiting = mine.find((p) => p.state === "offen");
+  const refused = mine[0]?.state === "abgelehnt" ? mine[0] : undefined;
+  if (owed <= 0 && !waiting) return null;
+  return (
+    <section>
+      <h2>{waiting ? "Zahlung wird geprüft" : "Bezahlen"}</h2>
+      {waiting ? <>
+        <p><b>{euro(waiting.cents)}</b> gemeldet am {dayShort(waiting.date)}. Sobald der Kassenwart das bestätigt, sinkt dein offener Betrag.</p>
+        <button type="button" className="link" onClick={() => save("DELETE", `payments/${waiting.id}`, {}, "Meldung zurückgezogen")}>Meldung zurückziehen</button>
+      </> : <>
+        {refused && <p className="warn">Deine Meldung über {euro(refused.cents)} wurde nicht bestätigt{refused.reason ? `: ${refused.reason}` : "."}</p>}
+        <p>Du hast noch <b>{euro(owed)}</b> offen.</p>
+        <p className="actions"><button type="button" onClick={() => open({ type: "pay" })}>Ich habe bezahlt</button></p>
+      </>}
+    </section>
+  );
+}
+
+export function PaySheet({ onClose }: { onClose: () => void }) {
+  const { s, me, save } = useClub();
+  const owed = Math.max(0, balances(s.entries).get(me.id) ?? 0);
+  const [id] = useState(() => crypto.randomUUID());
+  const [amount, setAmount] = useState(owed ? plain(owed) : "");
+  const [note, setNote] = useState("");
+  const cents = parseEuro(amount);
+  return (
+    <Dialog title="Zahlung melden" onClose={onClose}>
+      <p>Der Kassenwart prüft, ob das Geld angekommen ist. Erst danach zählt es als bezahlt.</p>
+      <Form label={cents ? `${euro(cents)} melden` : "Melden"} disabled={!cents} onSubmit={async () => { if (await save("POST", "payments", { id, cents, note }, "Zahlung gemeldet")) onClose(); }}>
+        <Field label="Betrag in Euro" hint={amount && cents === null ? "Bitte so eingeben: 12,50" : `Offen sind ${euro(owed)}.`}><input id="pay-amount" inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value)} placeholder="0,00" /></Field>
+        <Field label="Wie hast du bezahlt?" hint="Freiwillig, hilft beim Prüfen."><input id="pay-note" maxLength={80} value={note} onChange={(e) => setNote(e.target.value)} placeholder="Zum Beispiel bar am Kegelabend" /></Field>
+      </Form>
+    </Dialog>
+  );
+}
+
+function Check({ p }: { p: Payment }) {
+  const { s, save } = useClub();
+  const [no, setNo] = useState(false);
+  const [reason, setReason] = useState("");
+  const [busy, setBusy] = useState(false);
+  const name = s.members.find((m) => m.id === p.member_id)?.name ?? "", owed = balances(s.entries).get(p.member_id) ?? 0, rest = owed - p.cents;
+  const send = async (ok: boolean) => { setBusy(true); await save("PUT", `payments/${p.id}`, { ok, reason: ok ? "" : reason }, ok ? `${name}: ${euro(p.cents)} bestätigt` : `${name}: Meldung abgelehnt`); setBusy(false); };
+  return (
+    <li className="check">
+      <p className="with"><Avatar id={p.member_id} big /><span><b>{name}</b><small>{dayShort(p.date)}{p.note && `, ${p.note}`}</small></span><strong className="num">{euro(p.cents)}</strong></p>
+      <p className="hint">{rest === 0 ? `Passt genau zum offenen Betrag von ${euro(Math.max(0, owed))}.` : rest > 0 ? `Offen sind ${euro(owed)}. Danach bleiben ${euro(rest)}.` : `Offen sind ${euro(Math.max(0, owed))}. Der Rest wird Guthaben.`}</p>
+      {no ? <>
+        <Field label="Grund" hint={`${name} sieht ihn.`}><input id={`no-${p.id}`} maxLength={80} value={reason} onChange={(e) => setReason(e.target.value)} placeholder="Zum Beispiel: noch nicht angekommen" /></Field>
+        <p className="actions"><button type="button" disabled={busy} onClick={() => send(false)}>Ablehnen und melden</button><button type="button" className="quiet" onClick={() => setNo(false)}>Zurück</button></p>
+      </> : <p className="actions"><button type="button" className="primary" disabled={busy} aria-label={`${name}: Zahlung bestätigen`} onClick={() => send(true)}>Geld ist da</button><button type="button" disabled={busy} aria-label={`${name}: Zahlung ablehnen`} onClick={() => setNo(true)}>Ablehnen</button></p>}
+    </li>
+  );
+}
+
+/** Arbeitsliste des Kassenwarts. */
+export function Checks() {
+  const { s } = useClub();
+  const waiting = s.payments.filter((p) => p.state === "offen"), done = s.payments.filter((p) => p.state !== "offen").slice(0, 10);
+  const name = (id: string | null) => s.members.find((m) => m.id === id)?.name ?? "";
+  return (
+    <>
+      {waiting.length ? <ul className="checks">{waiting.map((p) => <Check key={p.id} p={p} />)}</ul> : <p className="hint">Gerade wartet keine Zahlung auf dich.</p>}
+      {!!done.length && <><h2>Zuletzt geprüft</h2>
+        <ul className="entries">{done.map((p) => <li key={p.id}><span><b>{name(p.member_id)}</b><small>{p.state === "bestaetigt" ? "Bestätigt" : "Abgelehnt"} von {name(p.checked_by)}{p.reason && `: ${p.reason}`}</small></span><span className={p.state === "bestaetigt" ? "num plus" : "num"}>{euro(p.cents)}</span></li>)}</ul></>}
+    </>
+  );
+}
+
+const count = (n: number) => (n === 1 ? "1 Strafe" : `${n} Strafen`);
+/** Der letzte Abend, für den Strafen eingetragen sind. */
+export function useLastFined() {
+  const { s } = useClub();
+  return pastEvenings(s.events, "").filter((e) => s.entries.some((x) => x.kind === "strafe" && x.event_id === e.id));
+}
+
+/** Eigene Gesamtstrafe vom letzten Abend, aus den einzelnen Strafen summiert. */
+export function MyEvening() {
+  const { s, me } = useClub();
+  const last = useLastFined().at(-1);
+  if (!last) return null;
+  const mine = evening(s.entries, last.id).find((x) => x.id === me.id), items = mine?.items ?? [];
+  return (
+    <section className="tally">
+      <h2>Deine Strafen vom {dayShort(last.starts_at)}</h2>
+      <p className="figure"><strong>{euro(mine?.total ?? 0)}</strong><span>{items.length ? `Gesamt aus ${count(mine!.count)}` : "Du bist ohne Strafe geblieben"}</span></p>
+      {!!items.length && <Items items={items} />}
+      <a className="link" href="#start/abend">Strafen von allen ansehen</a>
+    </section>
+  );
+}
+const Items = ({ items }: { items: { label: string; qty: number; cents: number }[] }) => (
+  <ul className="items">{items.map((x) => <li key={x.label}><span>{x.qty} × {x.label}</span><span className="num">{euro(x.cents)}</span></li>)}</ul>
+);
+
+/** Gesamtstrafe aller Spieler an einem Abend. Antippen zeigt die einzelnen Strafen. */
+export function EveningAll() {
+  const { s } = useClub();
+  const evenings = useLastFined().reverse();
+  const [id, setId] = useState(evenings[0]?.id ?? "");
+  if (!evenings.length) return <p className="hint">Hier stehen die Strafen, sobald der Schriftführer sie eingetragen hat.</p>;
+  const list = evening(s.entries, id).map((x) => ({ ...x, name: s.members.find((m) => m.id === x.id)?.name ?? "" })).sort((a, b) => b.total - a.total || a.name.localeCompare(b.name, "de"));
+  return (
+    <>
+      <select id="evening" aria-label="Kegelabend" value={id} onChange={(e) => setId(e.target.value)}>{evenings.map((e) => <option key={e.id} value={e.id}>{e.title}, {dayShort(e.starts_at)}</option>)}</select>
+      <p className="figure"><strong>{euro(list.reduce((n, x) => n + x.total, 0))}</strong><span>Zusammen</span></p>
+      <div className="days sums">{list.map((x) => (
+        <details key={x.id}><summary><Avatar id={x.id} /><span><b>{x.name}</b><small>{count(x.count)}</small></span><span className="num">{euro(x.total)}</span></summary><Items items={x.items} /></details>))}</div>
+    </>
+  );
+}
