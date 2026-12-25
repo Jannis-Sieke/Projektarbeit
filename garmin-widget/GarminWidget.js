@@ -4,6 +4,9 @@
 // Der API-Schlüssel wird beim ersten Start abgefragt und liegt danach im
 // iOS-Schlüsselbund. Er gehört NICHT in diese Datei.
 
+// Design des Widgets: "schwarz" oder "blau"
+const DESIGN = "schwarz";
+
 const API = "https://personal.connectapi.garmin.com";
 const TOKEN_PATH = "/personalapitoken-service/personal-api/personal-api-key/token";
 const SUMMARY_PATH = "/usersummary-service/usersummary/daily";
@@ -17,12 +20,18 @@ const TOKEN_MAX_AGE_MS = 22 * 60 * 60 * 1000; // Garmin: höchstens 24 Stunden g
 const REFRESH_MINUTES = 20; // Wunsch an iOS, keine Garantie
 const DEFAULT_STEP_GOAL = 10000; // nur falls Garmin kein Ziel liefert
 
+const DESIGNS = {
+  schwarz: { bgTop: "#1F1F1F", bgBottom: "#0C0C0C", muted: "#A1A1A6", track: "#3A3A3C" },
+  blau: { bgTop: "#14213A", bgBottom: "#0B1220", muted: "#A9B6CC", track: "#2A3956" },
+};
+const design = DESIGNS[DESIGN] || DESIGNS.schwarz;
+
 const COLOR = {
-  bgTop: new Color("#1F1F1F"),
-  bgBottom: new Color("#0C0C0C"),
+  bgTop: new Color(design.bgTop),
+  bgBottom: new Color(design.bgBottom),
   text: new Color("#FFFFFF"),
-  muted: new Color("#A1A1A6"),
-  track: new Color("#3A3A3C"),
+  muted: new Color(design.muted),
+  track: new Color(design.track),
   steps: new Color("#3DD6C3"),
   calories: new Color("#FF9F5A"),
   minutes: new Color("#FF7A95"),

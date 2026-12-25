@@ -16,6 +16,10 @@ Trainingsminuten und aktive Zeit des heutigen Tages aus der Garmin Connect Perso
 Den Schlüssel nie in die Datei schreiben. Er liegt im iOS-Schlüsselbund und lässt sich
 über das Menü des Skripts ändern oder löschen.
 
+## Design
+
+Ganz oben im Skript bei `DESIGN` entweder `"schwarz"` oder `"blau"` eintragen.
+
 ## Bedeutung der Werte
 
 | Anzeige | Garmin-Feld |
