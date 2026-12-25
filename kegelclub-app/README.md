@@ -48,7 +48,7 @@ Die Datei enthält Namen und Beträge und gehört nicht ins Repository.
 | Admin | zusätzlich Mitglieder, Zugangscodes und Clubdaten verwalten |
 | Besitzer | alles, dazu der Entwicklerbereich. Das ist, wer den Club einrichtet |
 
-Der **Status** (etwa Vorstand) ist ein sichtbarer Titel und unabhängig von den Rechten.
+Der **Status** (etwa Vorstand) ist ein sichtbarer Titel und unabhängig von den Rechten. Jedes Mitglied kann mehrere haben.
 Beides ändert nur der Besitzer im Entwicklerbereich, der zusätzlich ein Passwort verlangt.
 Der Server speichert davon nur einen Hash und sperrt nach fünf Fehlversuchen für 15 Minuten.
 

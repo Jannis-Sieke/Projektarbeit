@@ -5,7 +5,7 @@ import { call } from "./api.ts";
 import { Columns } from "./charts.tsx";
 import { DevSheet } from "./dev.tsx";
 import { SettleSheet } from "./settle.tsx";
-import { Badge, Bars, Choice, Dialog, Field, Form, MemberPicker, dayParts, dayShort, monthName, useClub, type Sheet } from "./ui.tsx";
+import { Badges, Bars, Choice, Dialog, Field, Form, MemberPicker, dayParts, dayShort, monthName, useClub, type Sheet } from "./ui.tsx";
 
 const plain = (cents: number) => (cents / 100).toFixed(2).replace(".", ",");
 
@@ -148,7 +148,7 @@ function MemberSheet({ id, onClose }: { id: string; onClose: () => void }) {
   const perNight = nights.map((e) => own.reduce((n, x) => (x.kind === "strafe" && x.event_id === e.id ? n + x.cents : n), 0));
   return (
     <Dialog title={m.name} onClose={onClose}>
-      <p className="ident">{m.real_name && <span>{m.real_name}</span>}<Badge status={s.statuses.find((x) => x.id === m.status_id)} /></p>
+      <p className="ident">{m.real_name && <span>{m.real_name}</span>}<Badges of={m} /></p>
       <p className="figure"><strong className={saldo > 0 ? "due" : ""}>{euro(Math.abs(saldo))}</strong><span>{saldo > 0 ? "offen" : saldo < 0 ? "Guthaben" : "alles bezahlt"}</span></p>
       {writer && <button type="button" className="primary wide" onClick={() => open({ type: "booking", memberId: id })}>Zahlung buchen</button>}
       {perNight.some(Boolean) && <><h3>Strafen an den letzten Kegelabenden</h3><Columns values={perNight} names={nights.map((e) => { const d = dayParts(e.starts_at); return `${d.day}.\n${d.month}`; })} format={euro} /></>}

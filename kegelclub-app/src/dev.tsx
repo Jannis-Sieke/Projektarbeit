@@ -1,7 +1,7 @@
 import { useState } from "react";
 import type { Role, Status } from "../shared/types.ts";
 import { call } from "./api.ts";
-import { Badge, Choice, Dialog, Field, Form, useClub } from "./ui.tsx";
+import { Badge, Badges, Choice, Dialog, Field, Form, useClub } from "./ui.tsx";
 
 /** Leitet aus dem Passwort den Schlüssel ab. Das Passwort selbst verlässt das Gerät nie. */
 async function derive(password: string, salt: string) {
@@ -44,13 +44,13 @@ function StatusEditor({ status, onDone }: { status?: Status; onDone: () => void 
   const { s, save } = useClub();
   const [id] = useState(() => status?.id ?? crypto.randomUUID());
   const [name, setName] = useState(status?.name ?? "");
-  const [color, setColor] = useState(status?.color ?? s.statuses.length % 6);
-  const used = s.members.filter((m) => m.status_id === id).length;
+  const [color, setColor] = useState(status?.color ?? s.statuses.length % 8);
+  const used = s.members.filter((m) => m.status_ids.includes(id)).length;
   return (
     <Form label="Status speichern" disabled={!name.trim()} onSubmit={async () => { if (await save("PUT", `statuses/${id}`, { name, color }, "Status gespeichert")) onDone(); }}
       extra={status ? <button type="button" onClick={async () => { if (await save("DELETE", `statuses/${id}`, {}, `Status „${status.name}“ gelöscht`)) onDone(); }}>{used ? `Löschen (${used} betroffen)` : "Löschen"}</button> : <button type="button" onClick={onDone}>Abbrechen</button>}>
       <Field label="Bezeichnung"><input id="st-name" maxLength={30} value={name} onChange={(e) => setName(e.target.value)} placeholder="Zum Beispiel Vorstand" /></Field>
-      <div className="swatches" role="group" aria-label="Farbe">{[0, 1, 2, 3, 4, 5].map((c) => (
+      <div className="swatches" role="group" aria-label="Farbe">{[0, 1, 2, 3, 4, 5, 6, 7].map((c) => (
         <button type="button" key={c} aria-pressed={c === color} aria-label={`Farbe ${c + 1}`} onClick={() => setColor(c)}><Badge status={{ id: "", name: name || "Aa", color: c }} /></button>
       ))}</div>
     </Form>
@@ -79,6 +79,7 @@ const rights: [Role, string][] = [["mitglied", "Ansehen"], ["pflege", "Eintragen
 export function DevSheet({ onClose }: { onClose: () => void }) {
   const { s, me, save, reload } = useClub();
   const [edit, setEdit] = useState<string | null>(null);
+  const [who, setWho] = useState<string | null>(null);
   const [part, setPart] = useState<"spieler" | "status" | "system">("spieler");
   if (s.dev !== "offen") return (
     <Dialog title="Entwicklerbereich" onClose={onClose}>
@@ -90,22 +91,25 @@ export function DevSheet({ onClose }: { onClose: () => void }) {
     <Dialog title="Entwicklerbereich" onClose={onClose}>
       <Choice label="Abschnitt" value={part} options={[["spieler", "Spieler"], ["status", "Status"], ["system", "System"]]} onChange={setPart} />
       {part === "spieler" && <>
-        <p className="hint">Der Status ist der sichtbare Titel. Die Rechte bestimmen, was jemand in der App darf.</p>
+        <p className="hint">Tippe auf den Status, um ihn zu ändern. Jeder kann mehrere haben. Die Rechte bestimmen, was jemand in der App darf.</p>
         <ul className="players">{s.members.filter((m) => m.active).map((m) => (
           <li key={m.id}>
             <span className="names"><b>{m.name}</b>{m.real_name && <small>{m.real_name}</small>}</span>
-            <select aria-label={`Status von ${m.name}`} value={m.status_id ?? ""} onChange={(e) => save("PUT", `roles/${m.id}`, { role: m.role, status_id: e.target.value || null }, `${m.name}: Status geändert`)}>
-              <option value="">Ohne Status</option>{s.statuses.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}
-            </select>
+            <button type="button" className="pick" aria-expanded={who === m.id} aria-label={`Status von ${m.name} ändern`} onClick={() => setWho(who === m.id ? null : m.id)}>
+              {m.status_ids.length ? <Badges of={m} /> : "Status wählen"}</button>
             {m.id === me.id ? <span className="hint">Alle Rechte</span> :
-              <select aria-label={`Rechte von ${m.name}`} value={m.role} onChange={(e) => save("PUT", `roles/${m.id}`, { role: e.target.value, status_id: m.status_id }, `${m.name}: Rechte geändert`)}>
+              <select aria-label={`Rechte von ${m.name}`} value={m.role} onChange={(e) => save("PUT", `roles/${m.id}`, { role: e.target.value, status_ids: m.status_ids }, `${m.name}: Rechte geändert`)}>
                 {rights.map(([v, t]) => <option key={v} value={v}>{t}</option>)}
               </select>}
+            {who === m.id && <div className="chips" role="group" aria-label={`Status für ${m.name}`}>{s.statuses.map((x) => {
+              const on = m.status_ids.includes(x.id);
+              return <button type="button" key={x.id} aria-pressed={on} onClick={() => save("PUT", `roles/${m.id}`, { role: m.role, status_ids: on ? m.status_ids.filter((y) => y !== x.id) : [...m.status_ids, x.id] })}>{x.name}</button>;
+            })}</div>}
           </li>
         ))}</ul>
       </>}
       {part === "status" && (edit !== null ? <StatusEditor key={edit} status={s.statuses.find((x) => x.id === edit)} onDone={() => setEdit(null)} /> : <>
-        <ul className="rows">{s.statuses.map((x) => <li key={x.id}><div><Badge status={x} /><span>{s.members.filter((m) => m.status_id === x.id && m.active).length} Spieler</span></div>
+        <ul className="rows">{s.statuses.map((x) => <li key={x.id}><div><Badge status={x} /><span>{s.members.filter((m) => m.status_ids.includes(x.id) && m.active).length} Spieler</span></div>
           <button type="button" className="quiet" aria-label={`${x.name} bearbeiten`} onClick={() => setEdit(x.id)}>Bearbeiten</button></li>)}</ul>
         <button type="button" className="wide" onClick={() => setEdit("")}>Neuer Status</button>
       </>)}

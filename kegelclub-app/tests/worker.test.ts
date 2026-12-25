@@ -11,7 +11,7 @@ beforeAll(async () => {
   const proxy = await getPlatformProxy<Env>({ persist: false });
   env = { DB: proxy.env.DB, SETUP_KEY: "geheim" };
   dispose = proxy.dispose;
-  const sql = ["0001_start", "0002_entwickler_status", "0003_buergerlicher_name"].map((f) => readFileSync(`migrations/${f}.sql`, "utf8")).join("\n").replace(/^\s*--.*$/gm, "");
+  const sql = ["0001_start", "0002_entwickler_status", "0003_buergerlicher_name", "0004_mehrere_status"].map((f) => readFileSync(`migrations/${f}.sql`, "utf8")).join("\n").replace(/^\s*--.*$/gm, "");
   await env.DB.batch(sql.split(";").filter((s) => s.trim()).map((s) => env.DB.prepare(s)));
 });
 afterAll(() => dispose());
@@ -40,7 +40,7 @@ test("Einrichtung nur mit Schlüssel und nur einmal", async () => {
 test("Einladungscode meldet an, neuer Code sperrt alte Geräte", async () => {
   await call(admin, "PUT", "members/bernd", member("Bernd"));
   await call(admin, "PUT", "members/kasse", member("Kasse"));
-  expect((await call(admin, "PUT", "roles/kasse", { role: "pflege", status_id: null })).status).toBe(403);
+  expect((await call(admin, "PUT", "roles/kasse", { role: "pflege", status_ids: [] })).status).toBe(403);
   await env.DB.exec("UPDATE members SET role = 'pflege' WHERE id = 'kasse'");
   const { code } = (await call(admin, "POST", "members/bernd/code", {})).data;
   const first = (await call("", "POST", "login", { code: code.toLowerCase().replaceAll("-", " ") })).cookie;
@@ -93,12 +93,15 @@ test("Zusagen: nur für sich selbst und nicht nachträglich", async () => {
 
 test("Entwicklerbereich: nur Besitzer, nur mit Passwort, Sperre nach fünf Fehlversuchen", async () => {
   const key = "a".repeat(64), wrong = "b".repeat(64);
-  const boss = { role: "admin", status_id: "vorstand" };
+  const boss = { role: "admin", status_ids: ["kasse", "vorstand"] };
   expect((await state(admin)).dev).toBe("neu");
   expect((await state(writer)).dev).toBeNull();
   expect((await call(writer, "POST", "devset", { key })).status).toBe(403);
   expect((await call(admin, "POST", "devset", { key })).status).toBe(200);
   expect((await call(admin, "PUT", "statuses/vorstand", { name: "Vorstand", color: 1 })).status).toBe(200);
+  expect((await call(admin, "PUT", "roles/kasse", boss)).status).toBe(400); // Status "kasse" fehlt noch, nichts wird gespeichert
+  expect((await state(bernd)).members.find((m) => m.id === "kasse")).toMatchObject({ role: "pflege", status_ids: [] });
+  await call(admin, "PUT", "statuses/kasse", { name: "Kassenwart", color: 7 });
   expect((await call(admin, "PUT", "roles/kasse", boss)).status).toBe(200);
   expect((await state(bernd)).members.find((m) => m.id === "kasse")).toMatchObject(boss);
 
@@ -109,8 +112,8 @@ test("Entwicklerbereich: nur Besitzer, nur mit Passwort, Sperre nach fünf Fehlv
   expect((await call(writer, "POST", `members/${me}/code`, {})).status).toBe(403);
   expect((await call(writer, "PUT", `members/${me}`, member("Weg", 0))).status).toBe(403);
   expect((await call(writer, "POST", "devopen", { key })).status).toBe(403);
-  expect((await call(writer, "PUT", "members/neu", { ...member("Neu"), role: "admin", status_id: "vorstand" })).status).toBe(200);
-  expect((await state(admin)).members.find((m) => m.id === "neu")).toMatchObject({ role: "mitglied", status_id: null });
+  expect((await call(writer, "PUT", "members/neu", { ...member("Neu"), role: "admin", status_ids: ["vorstand"] })).status).toBe(200);
+  expect((await state(admin)).members.find((m) => m.id === "neu")).toMatchObject({ role: "mitglied", status_ids: [] });
 
   await call(admin, "POST", "devclose", {});
   expect((await call(admin, "PUT", "roles/bernd", boss)).status).toBe(403);
@@ -128,17 +131,17 @@ test("Import legt Clubdaten an, ist wiederholbar und lässt den Besitzer bestehe
   const file = {
     name: "Importclub", dues_cents: 2000, info: "Beginn: 16 Uhr", statuses: [{ id: "s1", name: "Architekt", color: 2 }],
     penalties: [{ id: "p1", name: "Kranz", cents: 500, scope: "andere" }],
-    members: [{ id: "x1", name: "Ich", real_name: "Ich Selbst", role: "admin", status_id: "s1", joined: "2024-10-01", owner: true }, { id: "x2", name: "Gerd", real_name: "Gerd Muster", role: "mitglied", status_id: null, joined: "2024-10-01" }],
+    members: [{ id: "x1", name: "Ich", real_name: "Ich Selbst", role: "admin", status_ids: ["s1"], joined: "2024-10-01", owner: true }, { id: "x2", name: "Gerd", real_name: "Gerd Muster", role: "mitglied", status_ids: ["s1"], joined: "2024-10-01" }],
   };
   for (let i = 0; i < 2; i++) expect((await call(admin, "POST", "import", file)).status).toBe(200);
   const s = await state(admin);
   expect(s.club).toMatchObject({ name: "Importclub", dues_cents: 2000, info: "Beginn: 16 Uhr", owner_id: s.me });
-  expect(s.members.find((m) => m.id === s.me)).toMatchObject({ name: "Anna", real_name: "Ich Selbst", status_id: "s1" });
+  expect(s.members.find((m) => m.id === s.me)).toMatchObject({ name: "Anna", real_name: "Ich Selbst", status_ids: ["s1"] });
   expect(s.members.map((m) => m.id)).toContain("x2");
   expect(s.members.map((m) => m.id)).not.toContain("x1");
   expect((await call(writer, "POST", "import", file)).status).toBe(403);
   expect((await call(admin, "DELETE", "statuses/s1", {})).status).toBe(200);
-  expect((await state(admin)).members.find((m) => m.id === s.me)!.status_id).toBeNull();
+  expect((await state(admin)).members.find((m) => m.id === s.me)!.status_ids).toEqual([]);
 });
 
 test("Admin kann sich nicht aussperren, Ehemalige verlieren den Zugang", async () => {

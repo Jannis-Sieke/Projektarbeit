@@ -11,7 +11,7 @@ const sample: ClubFile = {
   penalties: ([["Gossenball", 50, "einer"], ["Klingeln", 100, "einer"], ["Zu spät", 200, "einer"], ["Kranzwurf", 500, "andere"], ["Unentschuldigtes Fehlen", 2000, "einer"]] as const)
     .map(([name, cents, scope], i) => ({ id: `p${i}`, name, cents, scope, active: 1 })),
   members: ["Andrea", "Bernd", "Claudia", "Dieter", "Frank", "Heike", "Jörg", "Kalle"].map((name, i) => ({
-    id: `m${i}`, name, real_name: "", role: i ? "mitglied" : "admin", active: 1, joined: "2024-01-01", status_id: i ? "mitglied" : "vorstand", owner: !i })),
+    id: `m${i}`, name, real_name: "", role: i ? "mitglied" : "admin", active: 1, joined: "2024-01-01", status_ids: [i ? "mitglied" : "vorstand"], owner: !i })),
 };
 const files = import.meta.glob<ClubFile>("../club.local.json", { eager: true, import: "default" });
 const club = Object.values(files)[0] ?? sample;
@@ -95,8 +95,8 @@ export const call: Call = async (method, path, body: any) => {
   else if (what === "devclose") s.dev = "zu";
   else if (what === "roles") put(s.members, { id, ...body });
   else if (what === "import") throw new Error("Der Import geht erst in der echten App.");
-  else if (method === "DELETE") { s.statuses = s.statuses.filter((x) => x.id !== id); s.members = s.members.map((m) => (m.status_id === id ? { ...m, status_id: null } : m)); }
-  else if (what === "members") put(s.members, { role: s.members.find((m) => m.id === id)?.role ?? "mitglied", status_id: s.members.find((m) => m.id === id)?.status_id ?? null, id, ...body });
+  else if (method === "DELETE") { s.statuses = s.statuses.filter((x) => x.id !== id); s.members = s.members.map((m) => ({ ...m, status_ids: m.status_ids.filter((x) => x !== id) })); }
+  else if (what === "members") put(s.members, { role: s.members.find((m) => m.id === id)?.role ?? "mitglied", status_ids: s.members.find((m) => m.id === id)?.status_ids ?? [], id, ...body });
   else if (what === "penalties" || what === "events" || what === "statuses") put(s[what] as { id: string }[], { id, ...body });
   else if (what === "club") s.club = { ...s.club, ...body };
   s.entries.sort((a, b) => b.date.localeCompare(a.date));

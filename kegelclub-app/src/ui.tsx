@@ -113,6 +113,13 @@ export function Bars({ bars, format, onPick, detail }: {
 
 export const Badge = ({ status }: { status?: Status }) => (status ? <span className={`badge c${status.color}`}>{status.name}</span> : null);
 
+/** Alle Status eines Mitglieds, in der Reihenfolge der Statusliste. */
+export function Badges({ of }: { of: Member }) {
+  const { s } = useClub();
+  const mine = s.statuses.filter((x) => of.status_ids.includes(x.id));
+  return mine.length ? <span className="badges">{mine.map((x) => <Badge key={x.id} status={x} />)}</span> : null;
+}
+
 export const Logo = () => <img className="logo" src={logo} width="720" height="720" alt="Clublogo" />;
 /** Kleines Logo in den Kopfzeilen, nur wo Platz ist. */
 export const Mark = () => <img className="mark" src={logo} alt="" />;

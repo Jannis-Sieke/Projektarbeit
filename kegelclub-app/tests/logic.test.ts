@@ -4,7 +4,7 @@ import type { ClubEvent, Entry, Member, Penalty } from "../shared/types.ts";
 
 const e = (kind: Entry["kind"], member_id: string | null, cents: number, x: Partial<Entry> = {}): Entry =>
   ({ id: Math.random().toString(), kind, member_id, cents, qty: 1, label: "x", date: "2026-03-05", event_id: null, penalty_id: null, created_by: "a", cause_id: null, group_id: null, ...x });
-const m = (id: string, x: Partial<Member> = {}): Member => ({ id, name: id, real_name: "", role: "mitglied", active: 1, joined: "2020-01-01", status_id: null, ...x });
+const m = (id: string, x: Partial<Member> = {}): Member => ({ id, name: id, real_name: "", role: "mitglied", active: 1, joined: "2020-01-01", status_ids: [], ...x });
 const ev = (id: string, day: string): ClubEvent => ({ id, title: id, kind: "kegeln", starts_at: `${day}T19:00`, place: "", note: "", cancelled: 0 });
 
 test("offene Beträge und Kassenstand sind getrennt", () => {

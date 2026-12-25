@@ -48,7 +48,11 @@ nav svg { width: 25px; fill: none; stroke: currentColor; stroke-width: 2; stroke
 .glass p { max-width: 150px; font-size: 14px; line-height: 1.3; text-align: center } .glass p b { display: block; font-size: 24px; font-weight: 800 }
 .mug { width: clamp(96px, 26vw, 170px) }
 .badge { display: inline-block; padding: 2px 10px; border-radius: 12px; font-size: 14px !important; font-weight: 700 !important; line-height: 1.5; color: #fff !important; white-space: nowrap }
-.c0 { background: #8a4b12 } .c1 { background: #a8281d } .c2 { background: #2f559c } .c3 { background: #2c7436 } .c4 { background: #81377a } .c5 { background: #55503f }
+.c0 { background: #8a4b12 } .c1 { background: #a8281d } .c2 { background: #2f559c } .c3 { background: #2c7436 } .c4 { background: #81377a } .c5 { background: #55503f } .c6 { background: #17706f } .c7 { background: #86600a }
+.badges { display: inline-flex; flex-wrap: wrap; gap: 4px }
+.rows .badges { justify-content: flex-end }
+.players .pick { padding: 6px 8px; text-align: start; font-size: 15px }
+.players .chips { grid-column: 1 / -1; padding: 4px 0 8px }
 .demo { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 0 16px; padding: 4px max(16px, 4vw); font-size: 14px; background: var(--soft) }
 .demo button { border: 0; background: none; padding: 0; color: var(--link); font-size: 14px }
 

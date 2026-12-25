@@ -4,7 +4,7 @@ import type { ClubEvent, Entry, EntryKind, RsvpStatus } from "../shared/types.ts
 import { call, isDemo } from "./api.ts";
 import { EntryList } from "./sheets.tsx";
 import { Columns, Heat, Line, Mug } from "./charts.tsx";
-import { Badge, Bars, Choice, Logo, Mark, dayLong, dayParts, dayShort, useClub } from "./ui.tsx";
+import { Badges, Bars, Choice, Logo, Mark, dayLong, dayParts, dayShort, useClub } from "./ui.tsx";
 
 const answers: [RsvpStatus, string][] = [["ja", "Dabei"], ["nein", "Absage"], ["offen", "Unsicher"]];
 
@@ -29,7 +29,7 @@ export function Home({ go }: { go: (tab: string) => void }) {
         <div>
           <h1>{s.club.name}</h1>
           <p className="figure"><strong>{euro(cash(s.entries))}</strong><span>in der Kasse</span></p>
-          <Badge status={s.statuses.find((x) => x.id === me.status_id)} />
+          <Badges of={me} />
           {writer && <button type="button" className="accent" onClick={() => open({ type: "fine" })}>Strafen eintragen</button>}
         </div>
         <Logo />
@@ -270,7 +270,7 @@ export function ClubView({ reload }: { reload: () => void }) {
         <section>
           <h2>Mitglieder</h2>
           <ul className="rows">{members.map((m) => <li key={m.id} className={m.active ? "" : "off"}>
-            <button type="button" onClick={() => open({ type: "member", id: m.id })}><span className="names"><b>{m.name}</b>{m.real_name && <small>{m.real_name}</small>}</span>{m.active ? <Badge status={s.statuses.find((x) => x.id === m.status_id)} /> : <span>Ehemalig</span>}</button>
+            <button type="button" onClick={() => open({ type: "member", id: m.id })}><span className="names"><b>{m.name}</b>{m.real_name && <small>{m.real_name}</small>}</span>{m.active ? <Badges of={m} /> : <span>Ehemalig</span>}</button>
             {admin && (s.dev || m.id === me.id || m.role !== "admin") && <button type="button" className="quiet" aria-label={`${m.name} verwalten`} onClick={() => open({ type: "editMember", id: m.id })}>Verwalten</button>}
           </li>)}</ul>
           {admin && <button type="button" onClick={() => open({ type: "editMember" })}>Mitglied hinzufügen</button>}

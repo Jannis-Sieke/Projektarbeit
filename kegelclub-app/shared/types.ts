@@ -11,7 +11,7 @@ export interface Member {
   id: string;
   /** Clubname, wird überall angezeigt. */
   name: string;
-  real_name: string; role: Role; active: number; joined: string; status_id: string | null }
+  real_name: string; role: Role; active: number; joined: string; status_ids: string[] }
 export interface Penalty { id: string; name: string; cents: number; active: number; scope: Scope }
 export interface ClubEvent {
   id: string; title: string; kind: EventKind; starts_at: string;
