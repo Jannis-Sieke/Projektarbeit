@@ -92,5 +92,5 @@ test("Gesamtstrafe je Abend zählt die einzelnen Strafen zusammen", () => {
 test("PayPal-Link: nur echte Namen, Betrag mit Punkt und zwei Stellen", () => {
   expect(["paypal.me/KegelClub", "https://www.paypal.me/KegelClub/", "https://www.paypal.com/paypalme/KegelClub", " KegelClub "].map(paypalName)).toEqual(Array(4).fill("KegelClub"));
   expect(["", "a@b.de", "https://boese.example/KegelClub", "paypal.me/x/50", "paypal.me/x?y=1", "https://paypal.me.boese.example/x"].map(paypalName)).toEqual(Array(6).fill(null));
-  expect([paypalLink("KegelClub", 1250), paypalLink("KegelClub", 5)]).toEqual(["https://paypal.me/KegelClub/12.50EUR", "https://paypal.me/KegelClub/0.05EUR"]);
+  expect([paypalLink("KegelClub", 1250), paypalLink("KegelClub", 5)]).toEqual(["https://paypal.me/KegelClub/12.50", "https://paypal.me/KegelClub/0.05"]);
 });

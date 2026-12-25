@@ -364,3 +364,5 @@ main[data-dir="swipe"] :not(.bubbles i, .pins *) { animation: none !important }
 .check .with { display: flex; align-items: center; gap: 12px } .check .with > span:not(.avatar) { flex: 1; display: grid } .check strong { font-size: 20px }
 .grid > .todo { border-color: var(--accent) }
 .paypal { display: grid; gap: 10px } .paypal button, .paypal .button { width: 100%; justify-content: center; background: var(--soft); border-color: var(--accent); color: var(--ink); text-decoration: none }
+.paypal .copy { display: grid; gap: 6px } .copy p { font-size: 13px; color: var(--dim) }
+.paypal .copy button { display: flex; align-items: center; gap: 10px; background: none; border-color: var(--line); font-weight: 400 } .copy small { min-width: 68px; text-align: start; color: var(--dim) } .copy span { margin-inline-start: auto; font-size: 13px; color: var(--link) }

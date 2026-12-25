@@ -28,6 +28,13 @@ export function MyPayment() {
   );
 }
 
+function Copy({ label, text }: { label: string; text: string }) {
+  const [done, setDone] = useState("");
+  // Ohne Zugriff auf die Zwischenablage bleibt der Text zum Abtippen sichtbar.
+  const copy = () => navigator.clipboard?.writeText(text).then(() => setDone(text), () => {});
+  return <button type="button" aria-label={`${label} ${text} kopieren`} onClick={copy}><small>{label}</small><b>{text}</b><span role="status">{done === text ? "Kopiert" : "Kopieren"}</span></button>;
+}
+
 export function PaySheet({ onClose }: { onClose: () => void }) {
   const { s, me, save } = useClub();
   const owed = Math.max(0, balances(s.entries).get(me.id) ?? 0);
@@ -45,7 +52,9 @@ export function PaySheet({ onClose }: { onClose: () => void }) {
           <p><b>1.</b> Geld senden</p>
           {!cents || isDemo ? <button type="button" disabled={!cents} onClick={toPayPal}>PayPal öffnen</button>
             : <a className="button" href={paypalLink(paypal, cents)} target="_blank" rel="noopener noreferrer" onClick={toPayPal}>PayPal öffnen</a>}
-          <p className="hint" role="status">{went && isDemo ? "In der fertigen App öffnet sich jetzt PayPal mit diesem Betrag." : `Empfänger ist ${paypal}. Der Betrag ist schon eingetragen.`}</p>
+          <p className="hint" role="status">{went && isDemo ? "In der fertigen App öffnet sich jetzt PayPal mit diesem Betrag." : "Prüfe dort Empfänger und Betrag, bevor du sendest."}</p>
+          <div className="copy"><p>Fehlt in PayPal etwas? Dann kopiere es hier:</p>
+            <Copy label="Empfänger" text={`@${paypal}`} />{!!cents && <Copy label="Betrag" text={plain(cents)} />}</div>
           <p><b>2.</b> Danach hier bestätigen, dass du gesendet hast</p>
         </div>
       </Form>
