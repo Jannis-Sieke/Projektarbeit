@@ -51,22 +51,15 @@ const Pin = () => <svg viewBox="0 0 20 44" aria-hidden="true"><path d={shape} />
 
 const ease = "cubic-bezier(.3, .7, .4, 1)";
 const wobble: Keyframe[] = [{ rotate: "0deg" }, { rotate: "-16deg" }, { rotate: "12deg" }, { rotate: "-7deg" }, { rotate: "3deg" }, { rotate: "0deg" }];
-const hop: Keyframe[] = [{ translate: "0 0" }, { translate: "0 -14px", easing: "ease-in" }, { translate: "0 0" }, { translate: "0 -4px" }, { translate: "0 0" }];
-const move = (el: Element | null | undefined, frames: Keyframe[], duration: number, delay = 0) => { if (el && !calm()) el.animate(frames, { duration, delay, easing: ease }); };
+const move = (el: Element | null | undefined, frames: Keyframe[], duration: number) => { if (el && !calm()) el.animate(frames, { duration, easing: ease }); };
 
 /** Ein Kegel je Mitglied, bei einer Zusage leuchtet er. Antippen sagt, wer es ist. */
 export function PinRow({ people }: { people: { id: string; up: boolean; text: string }[] }) {
-  const row = useRef<HTMLDivElement>(null);
   const [sel, setSel] = useState("");
-  const yes = people.filter((p) => p.up).length, before = useRef(yes);
-  useEffect(() => {
-    // Eine neue Zusage lässt die ganze Reihe einmal hüpfen.
-    if (yes > before.current) row.current!.querySelectorAll("svg").forEach((el, i) => move(el, hop, 520, i * 32));
-    before.current = yes;
-  }, [yes]);
+  const yes = people.filter((p) => p.up).length;
   return (
     <div className="pin-box">
-      <div className="pins" ref={row} role="group" aria-label={`${yes} von ${people.length} haben zugesagt`}>
+      <div className="pins" role="group" aria-label={`${yes} von ${people.length} haben zugesagt`}>
         {/* Nach Platz statt nach Person, damit nur der neue Kegel aufsteht. */}
         {people.map((p, i) => (
           <button type="button" key={i} aria-label={p.text} className={p.up ? "up" : ""} aria-pressed={sel === p.id} style={{ "--i": i } as CSSProperties}

@@ -4,6 +4,7 @@ import type { State } from "../shared/types.ts";
 import { ApiError, call, getState, isDemo } from "./api.ts";
 import { Sheets } from "./sheets.tsx";
 import { Initials, LiveLogo } from "./live.tsx";
+import { useSwipe } from "./swipe.ts";
 import { ClubCtx, Field, Form, Logo, type Ctx, type Sheet } from "./ui.tsx";
 import { ClubView, Events, Home, Money, Stats } from "./views.tsx";
 
@@ -90,6 +91,9 @@ export function App() {
     return { ...now, dir: way > 0 ? "in" : way < 0 ? "out" : "" };
   };
 
+  const at = tabs.findIndex((t) => t[0] === tab);
+  useSwipe(sub ? { left: tab } : { left: tabs[at - 1]?.[0], right: tabs[at + 1]?.[0] });
+
   const load = useCallback(async () => {
     try { setS(await getState()); setAuth(null); setFailed(""); }
     catch (e) {
@@ -144,7 +148,7 @@ export function App() {
         <button type="button" onClick={async () => { await call("POST", "leave", {}); location.hash = "start"; load(); }}>Anderes Profil</button></div>}
       <nav aria-label="Bereiche"><div className="brand"><LiveLogo /></div>{tabs.map(([id, name, d]) => (
         <a key={id} href={`#${id}`} aria-current={tab === id ? "page" : undefined}><svg viewBox="0 0 24 24" aria-hidden="true"><path d={d} /></svg>{name}</a>
-      ))}<i className="mark" aria-hidden="true" style={{ "--at": tabs.findIndex((t) => t[0] === tab) } as React.CSSProperties} /></nav>
+      ))}<i className="mark" aria-hidden="true" style={{ "--at": at } as React.CSSProperties} /></nav>
       <main key={`${tab}/${sub}`} data-tab={tab} data-dir={dir}>
         {failed && <p className="warn stale" role="alert">{failed}</p>}
         {tab === "start" && <Home sub={sub} />}
