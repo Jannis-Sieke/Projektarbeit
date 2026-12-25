@@ -102,7 +102,7 @@ export function App() {
     <ClubCtx.Provider value={ctx}>
       {isDemo && <div className="demo"><span>Beträge und Termine erfunden</span>
         <button type="button" onClick={() => save("POST", "demo", { writer: !ctx.writer })}>{ctx.writer ? "Als Mitglied ansehen" : "Mit allen Rechten ansehen"}</button></div>}
-      <nav aria-label="Bereiche">{tabs.map(([id, name, d]) => (
+      <nav aria-label="Bereiche"><div className="brand"><Logo /></div>{tabs.map(([id, name, d]) => (
         <a key={id} href={`#${id}`} aria-current={tab === id ? "page" : undefined}><svg viewBox="0 0 24 24" aria-hidden="true"><path d={d} /></svg>{name}</a>
       ))}</nav>
       <main>

@@ -149,18 +149,18 @@ function MemberSheet({ id, onClose }: { id: string; onClose: () => void }) {
   return (
     <Dialog title={m.name} onClose={onClose}>
       <p className="ident">{m.real_name && <span>{m.real_name}</span>}<Badges of={m} /></p>
-      <p className="figure"><strong className={saldo > 0 ? "due" : ""}>{euro(Math.abs(saldo))}</strong><span>{saldo > 0 ? "offen" : saldo < 0 ? "Guthaben" : "alles bezahlt"}</span></p>
+      <p className="figure"><strong className={saldo > 0 ? "due" : ""}>{euro(Math.abs(saldo))}</strong><span>{saldo > 0 ? "Noch offen" : saldo < 0 ? "Guthaben" : "Alles bezahlt"}</span></p>
       {writer && <button type="button" className="primary wide" onClick={() => open({ type: "booking", memberId: id })}>Zahlung buchen</button>}
       {perNight.some(Boolean) && <><h3>Strafen an den letzten Kegelabenden</h3><Columns values={perNight} names={nights.map((e) => { const d = dayParts(e.starts_at); return `${d.day}.\n${d.month}`; })} format={euro} /></>}
       <h3>Strafen {year}</h3>
-      {fines.length ? <Bars bars={fines} format={euro} detail={(b) => `${(b as (typeof fines)[number]).qty}×`} /> : <p className="hint">Noch keine Strafen in diesem Jahr.</p>}
+      {fines.length ? <Bars stacked bars={fines} format={euro} detail={(b) => `${(b as (typeof fines)[number]).qty}×`} /> : <p className="hint">Noch keine Strafen in diesem Jahr.</p>}
       <h3>Letzte Buchungen</h3>
       <EntryList entries={own.slice(0, 8)} hideName />
     </Dialog>
   );
 }
 
-export function EntryList({ entries, hideName }: { entries: Entry[]; hideName?: boolean }) {
+export function EntryList({ entries, hideName, readOnly }: { entries: Entry[]; hideName?: boolean; readOnly?: boolean }) {
   const { s, writer, save } = useClub();
   const name = (id: string | null) => s.members.find((m) => m.id === id)?.name;
   if (!entries.length) return <p className="hint">Noch keine Buchungen.</p>;
@@ -174,7 +174,7 @@ export function EntryList({ entries, hideName }: { entries: Entry[]; hideName?: 
           <li key={e.id}>
             <span><b>{who ?? what}</b><small>{who ? `${what}, ` : ""}{dayShort(e.date)}</small></span>
             <span className={`num ${plus ? "plus" : ""}`}>{plus ? "+ " : e.kind === "ausgabe" ? "− " : ""}{euro(e.cents)}</span>
-            {writer && <button type="button" className="quiet" aria-label={`${what} ${who ?? ""} löschen`} onClick={() => save("PUT", `entries/${e.id}`, { voided: true }, `${what} gelöscht`, ["PUT", `entries/${e.id}`, { voided: false }])}>Löschen</button>}
+            {writer && !readOnly && <button type="button" className="quiet" aria-label={`${what} ${who ?? ""} löschen`} onClick={() => save("PUT", `entries/${e.id}`, { voided: true }, `${what} gelöscht`, ["PUT", `entries/${e.id}`, { voided: false }])}>Löschen</button>}
           </li>
         );
       })}

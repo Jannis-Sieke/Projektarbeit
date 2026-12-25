@@ -3,8 +3,8 @@ import { attendance, balances, byMonth, byPenalty, cash, cashHistory, euro, past
 import type { ClubEvent, Entry, EntryKind, RsvpStatus } from "../shared/types.ts";
 import { call, isDemo } from "./api.ts";
 import { EntryList } from "./sheets.tsx";
-import { Columns, Heat, Line, Mug } from "./charts.tsx";
-import { Badges, Bars, Choice, Logo, Mark, dayLong, dayParts, dayShort, useClub } from "./ui.tsx";
+import { Columns, Heat, Line } from "./charts.tsx";
+import { Badges, Bars, Choice, EditButton, Logo, Top, dayLong, dayParts, dayShort, useClub } from "./ui.tsx";
 
 const answers: [RsvpStatus, string][] = [["ja", "Dabei"], ["nein", "Absage"], ["offen", "Unsicher"]];
 
@@ -21,18 +21,19 @@ export function Home({ go }: { go: (tab: string) => void }) {
   const saldo = balances(s.entries).get(me.id) ?? 0;
   const next = upcoming(s.events).find((e) => !e.cancelled);
   const year = today().slice(0, 4);
-  const top = ranking(s.members, penaltiesIn(s.entries, year), "").filter((b) => b.value).slice(0, 3);
+  const top = ranking(s.members, penaltiesIn(s.entries, year), "").filter((b) => b.value).slice(0, 5);
   const yes = next ? s.rsvps.filter((r) => r.event_id === next.id && r.status === "ja").length : 0;
   return (
     <>
-      <section className="hero">
-        <div>
-          <h1>{s.club.name}</h1>
-          <p className="figure"><strong>{euro(cash(s.entries))}</strong><span>in der Kasse</span></p>
-          <Badges of={me} />
-          {writer && <button type="button" className="accent" onClick={() => open({ type: "fine" })}>Strafen eintragen</button>}
-        </div>
+      <header className="top home">
         <Logo />
+        <div><h1>{s.club.name}</h1><p className="ident"><span>{me.name}</span><Badges of={me} /></p></div>
+        {writer && <button type="button" className="primary" onClick={() => open({ type: "fine" })}>Strafen eintragen</button>}
+      </header>
+      <section className="stats">
+        <p className="figure"><strong>{euro(cash(s.entries))}</strong><span>In der Kasse</span></p>
+        <p className="figure"><strong className={saldo > 0 ? "due" : ""}>{euro(Math.abs(saldo))}</strong><span>{saldo < 0 ? "Dein Guthaben" : "Du zahlst noch"}</span></p>
+        <p className="figure"><strong>{euro(penaltiesIn(s.entries, year).reduce((n, e) => n + e.cents, 0))}</strong><span>Strafen {year}</span></p>
       </section>
       <div className="grid">
         {admin && (!s.penalties.length || s.members.length < 2 || !s.events.length) && (
@@ -48,22 +49,23 @@ export function Home({ go }: { go: (tab: string) => void }) {
           </section>
         )}
         <section>
-          <h2>Dein Stand</h2>
-          <p className="figure"><strong className={saldo > 0 ? "due" : ""}>{euro(Math.abs(saldo))}</strong><span>{saldo > 0 ? "noch offen" : saldo < 0 ? "Guthaben" : "alles bezahlt"}</span></p>
-          <button type="button" onClick={() => open({ type: "member", id: me.id })}>Deine Strafen und Zahlungen</button>
-        </section>
-        <section>
           <h2>Nächster Termin</h2>
           {next ? <>
-            <p className="lead"><b>{next.title}</b><br />{dayLong(next.starts_at)}, {next.starts_at.slice(11)} Uhr{next.place && <><br />{next.place}</>}</p>
+            <div className="event"><div className="date"><b>{dayParts(next.starts_at).day}</b>{dayParts(next.starts_at).month}</div>
+              <div><h3>{next.title}</h3><p className="hint">{dayLong(next.starts_at)}, {next.starts_at.slice(11)} Uhr{next.place && `, ${next.place}`}</p></div></div>
             <Answer ev={next} />
             <button type="button" className="link" onClick={() => go("termine")}>{yes === 1 ? "1 Zusage" : `${yes} Zusagen`} ansehen</button>
           </> : <p className="hint">Es ist noch kein Termin geplant.</p>}
         </section>
-        <section className="full">
+        <section>
           <h2>Die meisten Strafen {year}</h2>
           {top.length ? <Bars bars={top} format={euro} onPick={(id) => open({ type: "member", id })} /> : <p className="hint">In diesem Jahr gibt es noch keine Strafen.</p>}
           <button type="button" className="link" onClick={() => go("statistik")}>Zur ganzen Statistik</button>
+        </section>
+        <section className="full">
+          <h2>Deine letzten Buchungen</h2>
+          <EntryList hideName readOnly entries={s.entries.filter((e) => e.member_id === me.id).slice(0, 4)} />
+          <button type="button" className="link" onClick={() => open({ type: "member", id: me.id })}>Dein ganzes Konto</button>
         </section>
       </div>
     </>
@@ -94,22 +96,17 @@ export function Money() {
     .then(() => setCopied("Liste kopiert"), () => setCopied("Kopieren ging nicht"));
   return (
     <>
-      <section className="hero">
-        <div>
-        <h1>Kasse</h1>
-        <div className="figures">
-          <p className="figure"><strong>{euro(cash(s.entries))}</strong><span>vorhanden</span></p>
-          <p className="figure"><strong>{euro(total)}</strong><span>noch offen</span></p>
-        </div>
-        {writer && <p className="actions">
-          <button type="button" className="accent" onClick={() => open({ type: "booking" })}>Buchung</button>
-          <button type="button" onClick={() => open({ type: "booking", kind: "beitrag" })}>Beiträge</button>
-        </p>}
-        </div>
-        <div className="glass"><Mug share={share} label={`${Math.round(share * 100)} Prozent bezahlt`} /><p><b>{Math.round(share * 100)} %</b> von Strafen und Beiträgen sind bezahlt</p></div>
+      <Top title="Kasse">{writer && <p className="actions">
+        <button type="button" onClick={() => open({ type: "booking", kind: "beitrag" })}>Beiträge</button>
+        <button type="button" className="primary" onClick={() => open({ type: "booking" })}>Neue Buchung</button>
+      </p>}</Top>
+      <section className="stats">
+        <p className="figure"><strong>{euro(cash(s.entries))}</strong><span>In der Kasse</span></p>
+        <p className="figure"><strong>{euro(total)}</strong><span>Noch offen</span></p>
+        <p className="figure"><strong>{Math.round(share * 100)} %</strong><span>Bezahlt</span><i className="track"><i style={{ width: `${share * 100}%` }} /></i></p>
       </section>
       <div className="grid">
-        <section className="full"><h2>So hat sich die Kasse entwickelt</h2><Line points={cashHistory(s.entries)} format={euro} /></section>
+        <section className="full"><h2>Kassenverlauf</h2><Line points={cashHistory(s.entries)} format={euro} /></section>
         <section>
           <h2>Wer noch zahlen muss</h2>
           {due.length ? <>
@@ -120,8 +117,9 @@ export function Money() {
         </section>
         <section>
           <h2>Kassenbuch</h2>
-          <Choice label="Buchungen filtern" value={filter} onChange={(v) => { setFilter(v); setLimit(5); }}
-            options={[["", "Alles"], ["strafe", "Strafen"], ["beitrag", "Beiträge"], ["zahlung", "Zahlungen"], ["ausgabe", "Ausgaben"], ["einnahme", "Einnahmen"]]} />
+          <select id="book-filter" aria-label="Buchungen filtern" value={filter} onChange={(e) => { setFilter(e.target.value as EntryKind | ""); setLimit(5); }}>
+            <option value="">Alle Buchungen</option>{plural.map(([kind, name]) => <option key={kind} value={kind}>{name}</option>)}
+          </select>
           {!days.length && <p className="hint">Noch keine Buchungen.</p>}
           <div className="days">{days.slice(0, limit).map(([date, entries]) => (
             <details key={date}>
@@ -143,22 +141,23 @@ function EventRow({ ev, past }: { ev: ClubEvent; past?: boolean }) {
   const active = s.members.filter((m) => m.active || status(m.id) === "ja");
   const names = (st: RsvpStatus | undefined) => active.filter((m) => status(m.id) === st).map((m) => m.name);
   const yes = names("ja"), no = names("nein"), unsure = names("offen"), silent = names(undefined);
+  const groups = ([[past ? "dabei" : "zugesagt", yes], [past ? "gefehlt" : "abgesagt", no], ["unsicher", unsure], ["ohne Antwort", silent]] as [string, string[]][]).filter(([, l]) => l.length);
   const { day, month } = dayParts(ev.starts_at);
   return (
     <li className={ev.cancelled ? "event off" : "event"}>
       <div className="date"><b>{day}</b>{month}</div>
       <div>
         <h3>{ev.title}</h3>
-        <p>{ev.cancelled ? "Abgesagt" : <>{dayLong(ev.starts_at)}, {ev.starts_at.slice(11)} Uhr{ev.place && `, ${ev.place}`}</>}</p>
+        <p className="hint">{ev.cancelled ? "Abgesagt" : <>{dayLong(ev.starts_at)}, {ev.starts_at.slice(11)} Uhr{ev.place && `, ${ev.place}`}</>}</p>
         {!ev.cancelled && <>
           {ev.note && <p className="hint">{ev.note}</p>}
           {!past && <Answer ev={ev} />}
-          <p className="people">{!!yes.length && <span><b>{yes.length} {past ? "dabei" : "zugesagt"}:</b> {yes.join(", ")}</span>}
-            {!!no.length && <span><b>{no.length} {past ? "gefehlt" : "abgesagt"}:</b> {no.join(", ")}</span>}
-            {!!unsure.length && <span><b>{unsure.length} unsicher:</b> {unsure.join(", ")}</span>}
-            {silent.length === active.length ? <span>Noch keine Antworten</span> : !!silent.length && <span><b>{silent.length} ohne Antwort:</b> {silent.join(", ")}</span>}</p>
+          {silent.length === active.length ? <p className="hint">Noch keine Antworten</p> : <details className="people">
+            <summary>{groups.map(([n, list]) => `${list.length} ${n}`).join(", ")}</summary>
+            <dl>{groups.map(([n, list]) => <div key={n}><dt>{n[0]!.toUpperCase() + n.slice(1)}</dt><dd>{list.join(", ")}</dd></div>)}</dl>
+          </details>}
         </>}
-        {writer && <p className="actions">
+        {writer && <p className="actions low">
           <button type="button" onClick={() => open({ type: "event", id: ev.id })}>Bearbeiten</button>
           {!ev.cancelled && <button type="button" aria-expanded={edit} onClick={() => setEdit(!edit)}>{edit ? "Fertig" : "Teilnahme"}</button>}
           {past && !ev.cancelled && <button type="button" onClick={() => open({ type: "fine", eventId: ev.id })}>Strafen</button>}
@@ -179,7 +178,7 @@ export function Events() {
   const past = s.events.filter((e) => e.starts_at.slice(0, 10) <= today()).reverse();
   return (
     <>
-      <section className="hero flat"><Mark /><h1>Termine</h1>{writer && <p className="actions"><button type="button" className="accent" onClick={() => open({ type: "event" })}>Neuer Termin</button></p>}</section>
+      <Top title="Termine">{writer && <button type="button" className="primary" onClick={() => open({ type: "event" })}>Neuer Termin</button>}</Top>
       <div className="grid">
         <section><h2>Demnächst</h2>{next.length ? <ul className="events">{next.map((e) => <EventRow key={e.id} ev={e} past={false} />)}</ul> : <p className="hint">Es ist noch kein Termin geplant.</p>}</section>
         <section><h2>Vergangen</h2>{past.length ? <ul className="events">{past.slice(0, limit).map((e) => <EventRow key={e.id} ev={e} past />)}</ul> : <p className="hint">Hier erscheinen vergangene Termine.</p>}
@@ -217,14 +216,11 @@ export function Stats() {
     .map((b) => ({ ...b, value: b.value / att.find((a) => a.id === b.id)!.was })).sort((a, b) => a.value - b.value);
   return (
     <>
-      <section className="hero flat">
-        <Mark />
-        <h1>Statistik</h1>
-        <div className="figures">
-          <p className="figure"><strong>{euro(total)}</strong><span>Strafen {year || "insgesamt"}</span></p>
-          {!!evenings.length && <p className="figure"><strong>{euro(Math.round(total / evenings.length))}</strong><span>je Kegelabend</span></p>}
-        </div>
-        <Choice label="Zeitraum" value={year} options={[...all.map((y): [string, string] => [y, y]), ["", "Gesamt"]]} onChange={setYear} />
+      <Top title="Statistik"><Choice label="Zeitraum" value={year} options={[...all.map((y): [string, string] => [y, y]), ["", "Gesamt"]]} onChange={setYear} /></Top>
+      <section className="stats">
+        <p className="figure"><strong>{euro(total)}</strong><span>Strafen {year || "insgesamt"}</span></p>
+        {!!evenings.length && <p className="figure"><strong>{euro(Math.round(total / evenings.length))}</strong><span>Je Kegelabend</span></p>}
+        {!!evenings.length && <p className="figure"><strong>{evenings.length}</strong><span>Kegelabende</span></p>}
       </section>
       {!fines.length ? <div className="grid"><section className="full"><p className="hint">In diesem Zeitraum gibt es noch keine Strafen. Sobald ihr welche eintragt, erscheinen hier Ranglisten und Verläufe.</p></section></div> : (
         <div className="grid">
@@ -234,6 +230,7 @@ export function Stats() {
             {!!att.length && <div><h3>Dauerbrenner</h3><p><b>{join(leaders(att))}</b>{att[0]!.value} % der Abende dabei</p></div>}
             {dear && <div><h3>Teuerster Abend</h3><p><b>{dayShort(dear.event.starts_at)}</b>{euro(dear.cents)} Strafen</p></div>}
           </section>
+          {year && <section className="full"><h2>Strafen je Monat</h2><Columns values={months} names={monthNames} format={euro} /></section>}
           <section>
             <h2>Rangliste</h2>
             <label className="field"><span className="sr">Rangliste nach</span>
@@ -241,15 +238,14 @@ export function Stats() {
             <Bars bars={shown === pen ? rank : ranking(s.members, fines, "")} format={shown ? (n) => `${n}×` : euro} onPick={(id) => open({ type: "member", id })} />
           </section>
           <section>
-            {year && <><h2>Strafen je Monat</h2><Columns values={months} names={monthNames} format={euro} /></>}
             <h2>Wofür gezahlt wird</h2>
-            <Bars bars={kinds.slice(0, allKinds ? undefined : 8)} format={euro} detail={(b) => `${(b as (typeof kinds)[number]).qty}×`} />
+            <Bars stacked bars={kinds.slice(0, allKinds ? undefined : 8)} format={euro} detail={(b) => `${(b as (typeof kinds)[number]).qty}×`} />
             {kinds.length > 8 && <button type="button" className="link" onClick={() => setAllKinds(!allKinds)}>{allKinds ? "Weniger zeigen" : `Alle ${kinds.length} zeigen`}</button>}
           </section>
-          {!!recent.length && <section className="full"><h2>Wer an welchem Abend gesammelt hat</h2><p className="hint">Strafen in Euro. Je kräftiger, desto teurer. × bedeutet gefehlt.</p>
+          {!!recent.length && <section className="full"><h2>Strafen je Abend</h2><p className="hint">Strafen in Euro. Je kräftiger, desto teurer. × bedeutet gefehlt.</p>
             <Heat members={s.members.filter((m) => m.active)} evenings={recent} fines={fines} was={(e, m) => s.rsvps.some((r) => r.event_id === e && r.member_id === m && r.status === "ja")} onPick={(id) => open({ type: "member", id })} /></section>}
-          {!!throwers.length && <section className="full"><h2>Kranz und alle Neune</h2><Bars bars={throwers} format={(n) => (n === 1 ? "1 Wurf" : `${n} Würfe`)} onPick={(id) => open({ type: "member", id })} /></section>}
-          {!!att.length && <section className="full"><h2>Teilnahme an Kegelabenden</h2>
+          {!!throwers.length && <section><h2>Kranz und alle Neune</h2><Bars bars={throwers} format={(n) => (n === 1 ? "1 Wurf" : `${n} Würfe`)} onPick={(id) => open({ type: "member", id })} /></section>}
+          {!!att.length && <section><h2>Teilnahme an Kegelabenden</h2>
             <Bars bars={att} format={(n) => `${n} %`} detail={(b) => { const a = b as (typeof att)[number]; return `${a.was} von ${a.of}`; }} onPick={(id) => open({ type: "member", id })} /></section>}
         </div>
       )}
@@ -265,13 +261,13 @@ export function ClubView({ reload }: { reload: () => void }) {
   const hasOld = [...s.members, ...s.penalties].some((x) => !x.active);
   return (
     <>
-      <section className="hero flat"><Mark /><h1>{s.club.name}</h1>{admin && <p className="actions"><button type="button" onClick={() => open({ type: "club" })}>Club bearbeiten</button>{s.dev && <button type="button" onClick={() => open({ type: "dev" })}>Entwicklerbereich</button>}</p>}</section>
+      <Top title="Club">{admin && <p className="actions"><button type="button" onClick={() => open({ type: "club" })}>Club bearbeiten</button>{s.dev && <button type="button" onClick={() => open({ type: "dev" })}>Entwicklerbereich</button>}</p>}</Top>
       <div className="grid">
         <section>
           <h2>Mitglieder</h2>
           <ul className="rows">{members.map((m) => <li key={m.id} className={m.active ? "" : "off"}>
             <button type="button" onClick={() => open({ type: "member", id: m.id })}><span className="names"><b>{m.name}</b>{m.real_name && <small>{m.real_name}</small>}</span>{m.active ? <Badges of={m} /> : <span>Ehemalig</span>}</button>
-            {admin && (s.dev || m.id === me.id || m.role !== "admin") && <button type="button" className="quiet" aria-label={`${m.name} verwalten`} onClick={() => open({ type: "editMember", id: m.id })}>Verwalten</button>}
+            {admin && (s.dev || m.id === me.id || m.role !== "admin") && <EditButton label={`${m.name} verwalten`} onClick={() => open({ type: "editMember", id: m.id })} />}
           </li>)}</ul>
           {admin && <button type="button" onClick={() => open({ type: "editMember" })}>Mitglied hinzufügen</button>}
         </section>
@@ -282,13 +278,13 @@ export function ClubView({ reload }: { reload: () => void }) {
           <summary><span><b>{euro(cents)}</b><small>{items.length === 1 ? items[0]!.name : `${items.length} Strafen`}</small></span></summary>
           <ul className="rows">{items.map((p) => <li key={p.id} className={p.active ? "" : "off"}>
             <div><b>{p.name}</b>{p.scope !== "einer" && <span>{p.scope === "alle" ? "zahlen alle" : "zahlen die anderen"}</span>}</div>
-            {writer && <button type="button" className="quiet" aria-label={`${p.name} bearbeiten`} onClick={() => open({ type: "penalty", id: p.id })}>Bearbeiten</button>}
+            {writer && <EditButton label={`${p.name} bearbeiten`} onClick={() => open({ type: "penalty", id: p.id })} />}
           </li>)}</ul></details>)}</div>
           {writer && <button type="button" onClick={() => open({ type: "penalty" })}>Strafe hinzufügen</button>}
         </section>
-        {!!rules.length && <section className="full"><h2>Unsere Regeln in Kürze</h2>
+        {!!rules.length && <section className="full"><h2>Regeln</h2>
           <dl className="rules">{rules.map(([title, text]) => <div key={title}><dt>{title}</dt><dd>{text}</dd></div>)}</dl></section>}
-        <section className="full actions">
+        <section className="full plain actions">
           {hasOld && <button type="button" onClick={() => setOld(!old)}>{old ? "Ehemalige ausblenden" : "Ehemalige und alte Strafen zeigen"}</button>}
           {!isDemo && <button type="button" onClick={async () => { await call("POST", "logout", {}).catch(() => {}); reload(); }}>Abmelden</button>}
         </section>

@@ -63,30 +63,9 @@ export function Heat({ members, evenings, fines, was, onPick }: {
       <thead><tr><th scope="col"><span className="sr">Spieler</span></th>{evenings.map((e) => { const d = dayParts(e.starts_at); return <th scope="col" key={e.id}>{d.day}.<br />{d.month}</th>; })}</tr></thead>
       <tbody>{grid.map(({ m, cells }) => (
         <tr key={m.id}><th scope="row"><button type="button" onClick={() => onPick(m.id)}>{m.name}</button></th>
-          {cells.map(({ e, v, here }) => <td key={e.id} title={`${m.name}, ${dayShort(e.starts_at)}: ${short(v)} €`} className={v || here ? "" : "gone"} style={{ background: v ? `color-mix(in oklab, var(--bar) ${Math.round(12 + (v / max) * 58)}%, var(--bg))` : undefined }}>{v ? short(v) : here ? "0" : <span aria-label="gefehlt">×</span>}</td>)}
+          {cells.map(({ e, v, here }) => <td key={e.id} title={`${m.name}, ${dayShort(e.starts_at)}: ${short(v)} €`} className={v || here ? "" : "gone"} style={{ background: v ? `color-mix(in oklab, var(--bar) ${Math.round(12 + (v / max) * 58)}%, var(--card))` : undefined }}>{v ? short(v) : here ? "0" : <span aria-label="gefehlt">×</span>}</td>)}
         </tr>
       ))}</tbody>
     </table>
-  );
-}
-
-/** Bierkrug, dessen Füllstand einen Anteil von 0 bis 1 zeigt. */
-export function Mug({ share, label }: { share: number; label: string }) {
-  const top = 176 - Math.max(0, Math.min(1, share)) * 128;
-  return (
-    <svg className="mug" viewBox="0 0 190 200" role="img" aria-label={label}>
-      <defs><clipPath id="glass"><path d="M22 34h108l-7 146q-1 8-9 8H38q-8 0-9-8Z" /></clipPath></defs>
-      <path d="M128 66h18q26 0 26 28v26q0 32-34 34h-14" fill="none" stroke="#f3dfae" strokeWidth="13" strokeLinecap="round" opacity=".9" />
-      <path d="M22 34h108l-7 146q-1 8-9 8H38q-8 0-9-8Z" fill="#fff" opacity=".12" />
-      <g clipPath="url(#glass)">
-        <rect x="10" y={top} width="130" height="200" fill="#c9820f" />
-        <rect x="10" y={top} width="26" height="200" fill="#dd9a26" />
-        {[[52, 40, 4], [74, 78, 3], [98, 54, 5], [62, 108, 3], [108, 96, 3], [84, 26, 3]].map(([x, d, r]) => <circle key={`${x}`} cx={x} cy={top + d!} r={r} fill="#ffd98a" opacity=".7" />)}
-        <rect x="10" y={top - 14} width="130" height="22" fill="#fffaf0" />
-        {[20, 42, 64, 86, 108, 128].map((x, i) => <circle key={x} cx={x} cy={top - 12 - (i % 2) * 4} r="14" fill="#fffaf0" />)}
-      </g>
-      <path d="M54 62l3 104M76 62v104M98 62l-3 104" stroke="#fff" strokeWidth="5" strokeLinecap="round" opacity=".28" />
-      <path d="M22 34h108l-7 146q-1 8-9 8H38q-8 0-9-8Z" fill="none" stroke="#f3dfae" strokeWidth="6" strokeLinejoin="round" />
-    </svg>
   );
 }

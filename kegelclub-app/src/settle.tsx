@@ -23,8 +23,8 @@ export function SettleSheet({ eventId, onClose }: { eventId: string; onClose: ()
         : !present.length ? <p>Trag zuerst unter „Teilnahme“ ein, wer da war. Daraus ergibt sich der Durchschnitt.</p> : (
           <Form label={`${euro(total)} verbuchen`} disabled={!entries.length} onSubmit={async () => { if (await save("POST", "entries", { entries }, "Abend abgerechnet")) onClose(); }}>
             <div className="figures">
-              <p className="figure"><strong>{present.length}</strong><span>dabei, je {euro(s.club.dues_cents)}</span></p>
-              <p className="figure"><strong>{euro(average)}</strong><span>erspielter Durchschnitt</span></p>
+              <p className="figure"><strong>{present.length}</strong><span>Dabei, je {euro(s.club.dues_cents)}</span></p>
+              <p className="figure"><strong>{euro(average)}</strong><span>Erspielter Durchschnitt</span></p>
             </div>
             {!!missing.length && <fieldset><legend>Wer gefehlt hat</legend>
               <ul className="players">{missing.map((m) => <li key={m.id}><b>{m.name}</b>

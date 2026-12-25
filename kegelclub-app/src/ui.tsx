@@ -37,7 +37,7 @@ export function Dialog({ title, onClose, children }: { title: string; onClose: (
   return (
     <dialog ref={ref} onClose={onClose} onClick={(e) => e.target === ref.current && ref.current.close()} aria-label={title}>
       <div className="sheet">
-        <header><h2>{title}</h2><button type="button" className="quiet" onClick={() => ref.current!.close()}>Schließen</button></header>
+        <header><h2>{title}</h2><button type="button" className="icon" aria-label="Schließen" onClick={() => ref.current!.close()}><Icon d="M6 6l12 12M18 6L6 18" /></button></header>
         {children}
       </div>
     </dialog>
@@ -67,9 +67,18 @@ export function Field({ label, hint, children }: { label: string; hint?: string;
   return <label className="field"><span>{label}</span>{children}{hint && <small>{hint}</small>}</label>;
 }
 
+export const Icon = ({ d }: { d: string }) => <svg className="ico" viewBox="0 0 24 24" aria-hidden="true"><path d={d} /></svg>;
+/** Stift zum Bearbeiten, spart in Listen das wiederholte Wort. */
+export const EditButton = ({ label, onClick }: { label: string; onClick: () => void }) => (
+  <button type="button" className="icon" aria-label={label} title={label} onClick={onClick}><Icon d="M4 20l1-4L16 5l3 3L8 19zM14 7l3 3" /></button>
+);
+
+/** Kopf einer Seite: Titel links, Aktionen rechts. */
+export const Top = ({ title, children }: { title: string; children?: ReactNode }) => <header className="top"><h1>{title}</h1>{children}</header>;
+
 export function Choice<T extends string>({ value, options, onChange, label }: { value: T; options: [T, string][]; onChange: (v: T) => void; label: string }) {
   return (
-    <div className="chips" role="group" aria-label={label}>
+    <div className="seg" role="group" aria-label={label}>
       {options.map(([v, text]) => <button type="button" key={v} aria-pressed={v === value} onClick={() => onChange(v)}>{text}</button>)}
     </div>
   );
@@ -97,14 +106,14 @@ export function MemberPicker({ picked, onChange, present, legend = "Wer?" }: { p
   );
 }
 
-export function Bars({ bars, format, onPick, detail }: {
-  bars: Bar[]; format: (n: number) => string; onPick?: (id: string) => void; detail?: (b: Bar) => string;
+export function Bars({ bars, format, onPick, detail, stacked }: {
+  bars: Bar[]; format: (n: number) => string; onPick?: (id: string) => void; detail?: (b: Bar) => string; /** Balken unter dem Text, für lange Namen. */ stacked?: boolean;
 }) {
   const max = Math.max(1, ...bars.map((b) => b.value));
   return (
-    <ul className="bars">
+    <ul className={stacked ? "bars stacked" : "bars"}>
       {bars.map((b) => {
-        const row = <><span className="who">{b.name}{detail && <small>{detail(b)}</small>}</span><span className="num">{format(b.value)}</span><i style={{ width: `${(b.value / max) * 100}%` }} /></>;
+        const row = <><span className="who">{b.name}</span><span className="track"><i style={{ width: `${(b.value / max) * 100}%` }} /></span><span className="num">{detail && <small>{detail(b)}</small>}{format(b.value)}</span></>;
         return <li key={b.id}>{onPick ? <button type="button" onClick={() => onPick(b.id)}>{row}</button> : <div>{row}</div>}</li>;
       })}
     </ul>
@@ -121,5 +130,3 @@ export function Badges({ of }: { of: Member }) {
 }
 
 export const Logo = () => <img className="logo" src={logo} width="720" height="720" alt="Clublogo" />;
-/** Kleines Logo in den Kopfzeilen, nur wo Platz ist. */
-export const Mark = () => <img className="mark" src={logo} alt="" />;
