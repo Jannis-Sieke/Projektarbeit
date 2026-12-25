@@ -1,0 +1,119 @@
+import { useState } from "react";
+import type { Role, Status } from "../shared/types.ts";
+import { call } from "./api.ts";
+import { Badge, Choice, Dialog, Field, Form, useClub } from "./ui.tsx";
+
+/** Leitet aus dem Passwort den Schlüssel ab. Das Passwort selbst verlässt das Gerät nie. */
+async function derive(password: string, salt: string) {
+  const enc = new TextEncoder();
+  const raw = await crypto.subtle.importKey("raw", enc.encode(password.normalize("NFC")), "PBKDF2", false, ["deriveBits"]);
+  const bits = await crypto.subtle.deriveBits({ name: "PBKDF2", hash: "SHA-256", salt: enc.encode(salt), iterations: 600_000 }, raw, 256);
+  return [...new Uint8Array(bits)].map((b) => b.toString(16).padStart(2, "0")).join("");
+}
+const send = async (path: string, password: string) =>
+  call("POST", path, { key: await derive(password, (await call("POST", "devsalt", {})).salt) });
+
+function NewPassword({ label, onDone }: { label: string; onDone: () => Promise<unknown> }) {
+  const [a, setA] = useState(""), [b, setB] = useState(""), [error, setError] = useState("");
+  return (
+    <Form label={label} disabled={a.length < 10 || a !== b} onSubmit={async () => {
+      try { await send("devset", a); setA(""); setB(""); setError(""); await onDone(); } catch (e) { setError((e as Error).message); }
+    }}>
+      <Field label="Neues Passwort" hint="Mindestens 10 Zeichen. Nimm eines, das du sonst nirgends benutzt.">
+        <input id="dev-new" type="password" autoComplete="new-password" value={a} onChange={(e) => setA(e.target.value)} /></Field>
+      <Field label="Passwort wiederholen" hint={b && a !== b ? "Die Passwörter sind noch nicht gleich." : undefined}>
+        <input id="dev-again" type="password" autoComplete="new-password" value={b} onChange={(e) => setB(e.target.value)} /></Field>
+      {error && <p className="warn" role="alert">{error}</p>}
+    </Form>
+  );
+}
+
+function Unlock({ onDone }: { onDone: () => Promise<unknown> }) {
+  const [pw, setPw] = useState(""), [error, setError] = useState("");
+  return (
+    <Form label="Entsperren" disabled={!pw} onSubmit={async () => {
+      try { await send("devopen", pw); setPw(""); await onDone(); } catch (e) { setError((e as Error).message); }
+    }}>
+      <Field label="Passwort"><input id="dev-pw" type="password" autoComplete="current-password" value={pw} onChange={(e) => setPw(e.target.value)} /></Field>
+      {error && <p className="warn" role="alert">{error}</p>}
+    </Form>
+  );
+}
+
+function StatusEditor({ status, onDone }: { status?: Status; onDone: () => void }) {
+  const { s, save } = useClub();
+  const [id] = useState(() => status?.id ?? crypto.randomUUID());
+  const [name, setName] = useState(status?.name ?? "");
+  const [color, setColor] = useState(status?.color ?? s.statuses.length % 6);
+  const used = s.members.filter((m) => m.status_id === id).length;
+  return (
+    <Form label="Status speichern" disabled={!name.trim()} onSubmit={async () => { if (await save("PUT", `statuses/${id}`, { name, color }, "Status gespeichert")) onDone(); }}
+      extra={status ? <button type="button" onClick={async () => { if (await save("DELETE", `statuses/${id}`, {}, `Status „${status.name}“ gelöscht`)) onDone(); }}>{used ? `Löschen (${used} betroffen)` : "Löschen"}</button> : <button type="button" onClick={onDone}>Abbrechen</button>}>
+      <Field label="Bezeichnung"><input id="st-name" maxLength={30} value={name} onChange={(e) => setName(e.target.value)} placeholder="Zum Beispiel Vorstand" /></Field>
+      <div className="swatches" role="group" aria-label="Farbe">{[0, 1, 2, 3, 4, 5].map((c) => (
+        <button type="button" key={c} aria-pressed={c === color} aria-label={`Farbe ${c + 1}`} onClick={() => setColor(c)}><Badge status={{ id: "", name: name || "Aa", color: c }} /></button>
+      ))}</div>
+    </Form>
+  );
+}
+
+function Import() {
+  const { save } = useClub();
+  const [error, setError] = useState("");
+  return (
+    <>
+      <p className="hint">Lädt Clubname, Beitrag, Status, Strafen und Mitglieder aus einer Datei. Bereits Vorhandenes bleibt unverändert.</p>
+      <Field label="Clubdaten (JSON-Datei)"><input id="dev-file" type="file" accept=".json,application/json" onChange={async (e) => {
+        const input = e.currentTarget;
+        try { setError(""); await save("POST", "import", JSON.parse(await input.files![0]!.text()), "Clubdaten importiert"); }
+        catch { setError("Diese Datei lässt sich nicht lesen."); }
+        input.value = "";
+      }} /></Field>
+      {error && <p className="warn" role="alert">{error}</p>}
+    </>
+  );
+}
+
+const rights: [Role, string][] = [["mitglied", "Ansehen"], ["pflege", "Eintragen"], ["admin", "Admin"]];
+
+export function DevSheet({ onClose }: { onClose: () => void }) {
+  const { s, me, save, reload } = useClub();
+  const [edit, setEdit] = useState<string | null>(null);
+  const [part, setPart] = useState<"spieler" | "status" | "system">("spieler");
+  if (s.dev !== "offen") return (
+    <Dialog title="Entwicklerbereich" onClose={onClose}>
+      <p className="hint">{s.dev === "neu" ? "Leg jetzt dein Passwort fest. Nur du kennst es, und niemand kann es auslesen." : "Dieser Bereich ist nur für dich. Nach 30 Minuten sperrt er sich wieder."}</p>
+      {s.dev === "neu" ? <NewPassword label="Passwort festlegen" onDone={reload} /> : <Unlock onDone={reload} />}
+    </Dialog>
+  );
+  return (
+    <Dialog title="Entwicklerbereich" onClose={onClose}>
+      <Choice label="Abschnitt" value={part} options={[["spieler", "Spieler"], ["status", "Status"], ["system", "System"]]} onChange={setPart} />
+      {part === "spieler" && <>
+        <p className="hint">Der Status ist der sichtbare Titel. Die Rechte bestimmen, was jemand in der App darf.</p>
+        <ul className="players">{s.members.filter((m) => m.active).map((m) => (
+          <li key={m.id}>
+            <b>{m.name}</b>
+            <select aria-label={`Status von ${m.name}`} value={m.status_id ?? ""} onChange={(e) => save("PUT", `roles/${m.id}`, { role: m.role, status_id: e.target.value || null }, `${m.name}: Status geändert`)}>
+              <option value="">Ohne Status</option>{s.statuses.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}
+            </select>
+            {m.id === me.id ? <span className="hint">Alle Rechte</span> :
+              <select aria-label={`Rechte von ${m.name}`} value={m.role} onChange={(e) => save("PUT", `roles/${m.id}`, { role: e.target.value, status_id: m.status_id }, `${m.name}: Rechte geändert`)}>
+                {rights.map(([v, t]) => <option key={v} value={v}>{t}</option>)}
+              </select>}
+          </li>
+        ))}</ul>
+      </>}
+      {part === "status" && (edit !== null ? <StatusEditor key={edit} status={s.statuses.find((x) => x.id === edit)} onDone={() => setEdit(null)} /> : <>
+        <ul className="rows">{s.statuses.map((x) => <li key={x.id}><div><Badge status={x} /><span>{s.members.filter((m) => m.status_id === x.id && m.active).length} Spieler</span></div>
+          <button type="button" className="quiet" aria-label={`${x.name} bearbeiten`} onClick={() => setEdit(x.id)}>Bearbeiten</button></li>)}</ul>
+        <button type="button" className="wide" onClick={() => setEdit("")}>Neuer Status</button>
+      </>)}
+      {part === "system" && <>
+        <h3>Clubdaten importieren</h3><Import />
+        <h3>Passwort ändern</h3><NewPassword label="Passwort ändern" onDone={reload} />
+        <button type="button" className="wide" onClick={async () => { await save("POST", "devclose", {}, "Entwicklerbereich gesperrt"); }}>Jetzt sperren</button>
+      </>}
+    </Dialog>
+  );
+}

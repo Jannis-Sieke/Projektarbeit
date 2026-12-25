@@ -1,10 +1,10 @@
 import { expect, test } from "vitest";
-import { attendance, balances, byMonth, cash, parseEuro, priciest, ranking } from "../shared/logic.ts";
-import type { ClubEvent, Entry, Member } from "../shared/types.ts";
+import { attendance, balances, byMonth, cash, cashHistory, fineEntries, parseEuro, priciest, ranking, settle, specials } from "../shared/logic.ts";
+import type { ClubEvent, Entry, Member, Penalty } from "../shared/types.ts";
 
 const e = (kind: Entry["kind"], member_id: string | null, cents: number, x: Partial<Entry> = {}): Entry =>
-  ({ id: Math.random().toString(), kind, member_id, cents, qty: 1, label: "x", date: "2026-03-05", event_id: null, penalty_id: null, created_by: "a", ...x });
-const m = (id: string, x: Partial<Member> = {}): Member => ({ id, name: id, role: "mitglied", active: 1, joined: "2020-01-01", ...x });
+  ({ id: Math.random().toString(), kind, member_id, cents, qty: 1, label: "x", date: "2026-03-05", event_id: null, penalty_id: null, created_by: "a", cause_id: null, group_id: null, ...x });
+const m = (id: string, x: Partial<Member> = {}): Member => ({ id, name: id, role: "mitglied", active: 1, joined: "2020-01-01", status_id: null, ...x });
 const ev = (id: string, day: string): ClubEvent => ({ id, title: id, kind: "kegeln", starts_at: `${day}T19:00`, place: "", note: "", cancelled: 0 });
 
 test("offene Beträge und Kassenstand sind getrennt", () => {
@@ -37,4 +37,32 @@ test("Monate und teuerster Abend", () => {
   expect(byMonth(fines, "2026")[2]).toBe(100);
   expect(priciest([ev("1", "2026-01-10"), ev("2", "2026-02-10")], fines)?.event.id).toBe("2");
   expect(priciest([], fines)).toBeNull();
+});
+
+const pen = (id: string, cents: number, scope: Penalty["scope"] = "einer"): Penalty => ({ id, name: id, cents, active: 1, scope });
+
+test("Kranz zahlen die anderen, alle Neune zahlen alle, Königspartie doppelt", () => {
+  const base = { who: ["a"], present: ["a", "b", "c"], penalties: [pen("gosse", 50), pen("kranz", 500, "andere"), pen("neun", 500, "alle")], eventId: "1", date: "2026-01-10", batch: "x" };
+  const pays = (count: Record<string, number>, royal = false) => fineEntries({ ...base, count, royal }).map((x) => [x.member_id, x.cents]);
+  expect(pays({ gosse: 3 })).toEqual([["a", 150]]);
+  expect(pays({ kranz: 1 })).toEqual([["b", 500], ["c", 500]]);
+  expect(pays({ neun: 1 })).toEqual([["a", 500], ["b", 500], ["c", 500]]);
+  expect(pays({ gosse: 1 }, true)).toEqual([["a", 100]]);
+  const both = fineEntries({ ...base, who: ["a", "b"], count: { kranz: 1, neun: 1 }, royal: false });
+  expect(new Set(both.map((x) => x.id)).size).toBe(both.length);
+  expect(specials([m("a"), m("b")], both.map((x) => ({ ...x, created_by: "a" }))).map((b) => [b.id, b.value])).toEqual([["a", 2], ["b", 2]]);
+});
+
+test("Abrechnung: Beitrag für alle, Durchschnitt der Anwesenden für Fehlende", () => {
+  const event = ev("1", "2026-01-10");
+  const fines = [e("strafe", "a", 300, { event_id: "1" }), e("strafe", "b", 200, { event_id: "1" }), e("strafe", "a", 999, { event_id: "2" })];
+  const r = settle({ fines, present: ["a", "b"], absent: { c: "entschuldigt", d: "unentschuldigt", f: "befreit" }, dues: 2000, penalty: pen("fehlt", 2000), event, batch: "x" });
+  expect(r.average).toBe(250);
+  const by = (id: string) => r.entries.filter((x) => x.member_id === id).reduce((n, x) => n + x.cents, 0);
+  expect(["a", "b", "c", "d", "f"].map(by)).toEqual([2000, 2000, 2250, 4250, 0]);
+});
+
+test("Kassenverlauf summiert nur echtes Geld", () => {
+  const list = [e("ausgabe", null, 300, { date: "2026-02-01" }), e("einnahme", null, 1000, { date: "2026-01-01" }), e("strafe", "a", 50, { date: "2026-01-02" }), e("zahlung", "a", 50, { date: "2026-02-01" })];
+  expect(cashHistory(list)).toEqual([{ date: "2026-01-01", value: 1000 }, { date: "2026-02-01", value: 750 }]);
 });

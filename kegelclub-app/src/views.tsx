@@ -1,9 +1,10 @@
 import { useState } from "react";
-import { attendance, balances, byMonth, byPenalty, cash, euro, pastEvenings, penaltiesIn, priciest, ranking, today, years } from "../shared/logic.ts";
+import { attendance, balances, byMonth, byPenalty, cash, cashHistory, euro, pastEvenings, penaltiesIn, priciest, ranking, specials, today, years } from "../shared/logic.ts";
 import type { ClubEvent, Entry, EntryKind, RsvpStatus } from "../shared/types.ts";
 import { call, isDemo } from "./api.ts";
 import { EntryList } from "./sheets.tsx";
-import { Bars, Choice, Months, Pins, dayLong, dayParts, dayShort, useClub } from "./ui.tsx";
+import { Columns, Heat, Line, Mug } from "./charts.tsx";
+import { Badge, Bars, Choice, Pins, dayLong, dayParts, dayShort, useClub } from "./ui.tsx";
 
 const answers: [RsvpStatus, string][] = [["ja", "Dabei"], ["nein", "Absage"], ["offen", "Unsicher"]];
 
@@ -28,6 +29,7 @@ export function Home({ go }: { go: (tab: string) => void }) {
         <div>
           <h1>{s.club.name}</h1>
           <p className="figure"><strong>{euro(cash(s.entries))}</strong><span>in der Kasse</span></p>
+          <Badge status={s.statuses.find((x) => x.id === me.status_id)} />
           {writer && <button type="button" className="accent" onClick={() => open({ type: "fine" })}>Strafen eintragen</button>}
         </div>
         <Pins />
@@ -84,13 +86,16 @@ export function Money() {
   const bars = s.members.map((m) => ({ id: m.id, name: m.name, value: saldo.get(m.id) ?? 0 })).sort((a, b) => b.value - a.value);
   const due = bars.filter((b) => b.value > 0), credit = bars.filter((b) => b.value < 0);
   const total = due.reduce((n, b) => n + b.value, 0);
+  const owed = s.entries.reduce((n, e) => (e.kind === "strafe" || e.kind === "beitrag" ? n + e.cents : n), 0);
+  const share = owed ? Math.max(0, 1 - total / owed) : 1;
   const list = s.entries.filter((e) => !filter || e.kind === filter);
   const days = [...Map.groupBy(list, (e) => e.date)];
   const copy = () => navigator.clipboard.writeText(`Offene Beträge, Stand ${dayShort(today())}:\n${due.map((b) => `${b.name}: ${euro(b.value)}`).join("\n")}`)
     .then(() => setCopied("Liste kopiert"), () => setCopied("Kopieren ging nicht"));
   return (
     <>
-      <section className="hero flat">
+      <section className="hero">
+        <div>
         <h1>Kasse</h1>
         <div className="figures">
           <p className="figure"><strong>{euro(cash(s.entries))}</strong><span>vorhanden</span></p>
@@ -98,10 +103,13 @@ export function Money() {
         </div>
         {writer && <p className="actions">
           <button type="button" className="accent" onClick={() => open({ type: "booking" })}>Buchung</button>
-          <button type="button" onClick={() => open({ type: "booking", kind: "beitrag" })}>Beiträge für alle</button>
+          <button type="button" onClick={() => open({ type: "booking", kind: "beitrag" })}>Beiträge</button>
         </p>}
+        </div>
+        <div className="glass"><Mug share={share} label={`${Math.round(share * 100)} Prozent bezahlt`} /><p><b>{Math.round(share * 100)} %</b> von Strafen und Beiträgen sind bezahlt</p></div>
       </section>
       <div className="grid">
+        <section className="full"><h2>So hat sich die Kasse entwickelt</h2><Line points={cashHistory(s.entries)} format={euro} /></section>
         <section>
           <h2>Wer noch zahlen muss</h2>
           {due.length ? <>
@@ -154,6 +162,7 @@ function EventRow({ ev, past }: { ev: ClubEvent; past?: boolean }) {
           <button type="button" onClick={() => open({ type: "event", id: ev.id })}>Bearbeiten</button>
           {!ev.cancelled && <button type="button" aria-expanded={edit} onClick={() => setEdit(!edit)}>{edit ? "Fertig" : "Teilnahme"}</button>}
           {past && !ev.cancelled && <button type="button" onClick={() => open({ type: "fine", eventId: ev.id })}>Strafen</button>}
+          {past && !ev.cancelled && ev.kind === "kegeln" && !s.entries.some((e) => e.kind === "beitrag" && e.event_id === ev.id) && <button type="button" className="primary" onClick={() => open({ type: "settle", eventId: ev.id })}>Abrechnen</button>}
         </p>}
         {edit && <><p className="hint">Tippen wechselt zwischen dabei und nicht dabei.</p>
           <div className="chips">{active.map((m) => <button type="button" key={m.id} aria-pressed={status(m.id) === "ja"} onClick={() => save("PUT", `rsvps/${ev.id}`, { member_id: m.id, status: status(m.id) === "ja" ? "nein" : "ja" })}>{m.name}</button>)}</div></>}
@@ -165,8 +174,9 @@ function EventRow({ ev, past }: { ev: ClubEvent; past?: boolean }) {
 export function Events() {
   const { s, writer, open } = useClub();
   const [limit, setLimit] = useState(4);
+  // Heutige Termine stehen in beiden Listen: noch antworten und schon eintragen.
   const next = upcoming(s.events);
-  const past = s.events.filter((e) => !next.includes(e)).reverse();
+  const past = s.events.filter((e) => e.starts_at.slice(0, 10) <= today()).reverse();
   return (
     <>
       <section className="hero flat"><h1>Termine</h1>{writer && <p className="actions"><button type="button" className="accent" onClick={() => open({ type: "event" })}>Neuer Termin</button></p>}</section>
@@ -179,24 +189,29 @@ export function Events() {
   );
 }
 
+const monthNames = ["Jan", "Feb", "Mär", "Apr", "Mai", "Jun", "Jul", "Aug", "Sep", "Okt", "Nov", "Dez"];
+
 export function Stats() {
   const { s, open } = useClub();
   const all = years(s);
   const [year, setYear] = useState(all[0]!);
   const [pen, setPen] = useState("");
+  const [allKinds, setAllKinds] = useState(false);
   const fines = penaltiesIn(s.entries, year);
   const total = fines.reduce((n, e) => n + e.cents, 0);
-  const kinds = byPenalty(fines);
+  const kinds = byPenalty(fines, s.penalties);
   const evenings = pastEvenings(s.events, year);
   const att = attendance(s.members, evenings, s.rsvps);
   const rank = ranking(s.members, fines, pen);
   const known = kinds.filter((k) => k.id !== "frei");
   const shown = pen && !known.some((k) => k.id === pen) ? "" : pen;
+  const throwers = specials(s.members, fines);
+  const recent = evenings.slice(-7);
   const months = byMonth(fines, year);
   const dear = priciest(s.events, fines);
   const leaders = (list: { name: string; value: number }[]) => { const best = list[0]?.value; return list.filter((b) => b.value === best).map((b) => b.name); };
   const join = (n: string[]) => (n.length > 2 ? `${n[0]} und ${n.length - 1} weitere` : n.join(" und "));
-  const often = [...known].sort((a, b) => b.qty - a.qty)[0];
+  const often = known.filter((k) => s.penalties.find((p) => p.id === k.id)?.scope === "einer").sort((a, b) => b.qty - a.qty)[0];
   const king = often ? ranking(s.members, fines, often.id) : [];
   const tidy = ranking(s.members, fines, "").filter((b) => att.some((a) => a.id === b.id && a.was > 0))
     .map((b) => ({ ...b, value: b.value / att.find((a) => a.id === b.id)!.was })).sort((a, b) => a.value - b.value);
@@ -225,10 +240,14 @@ export function Stats() {
             <Bars bars={shown === pen ? rank : ranking(s.members, fines, "")} format={shown ? (n) => `${n}×` : euro} onPick={(id) => open({ type: "member", id })} />
           </section>
           <section>
-            {year && <><h2>Strafen je Monat</h2><Months values={months} format={euro} /></>}
+            {year && <><h2>Strafen je Monat</h2><Columns values={months} names={monthNames} format={euro} /></>}
             <h2>Wofür gezahlt wird</h2>
-            <Bars bars={kinds} format={euro} detail={(b) => `${(b as (typeof kinds)[number]).qty}×`} />
+            <Bars bars={kinds.slice(0, allKinds ? undefined : 8)} format={euro} detail={(b) => `${(b as (typeof kinds)[number]).qty}×`} />
+            {kinds.length > 8 && <button type="button" className="link" onClick={() => setAllKinds(!allKinds)}>{allKinds ? "Weniger zeigen" : `Alle ${kinds.length} zeigen`}</button>}
           </section>
+          {!!recent.length && <section className="full"><h2>Wer an welchem Abend gesammelt hat</h2><p className="hint">Strafen in Euro. Je dunkler, desto teurer. × bedeutet gefehlt.</p>
+            <Heat members={s.members.filter((m) => m.active)} evenings={recent} fines={fines} was={(e, m) => s.rsvps.some((r) => r.event_id === e && r.member_id === m && r.status === "ja")} onPick={(id) => open({ type: "member", id })} /></section>}
+          {!!throwers.length && <section className="full"><h2>Kranz und alle Neune</h2><Bars bars={throwers} format={(n) => (n === 1 ? "1 Wurf" : `${n} Würfe`)} onPick={(id) => open({ type: "member", id })} /></section>}
           {!!att.length && <section className="full"><h2>Teilnahme an Kegelabenden</h2>
             <Bars bars={att} format={(n) => `${n} %`} detail={(b) => { const a = b as (typeof att)[number]; return `${a.was} von ${a.of}`; }} onPick={(id) => open({ type: "member", id })} /></section>}
         </div>
@@ -237,34 +256,37 @@ export function Stats() {
   );
 }
 
-const roleName = { admin: "Admin", pflege: "Kassenwart", mitglied: "Mitglied" };
-
 export function ClubView({ reload }: { reload: () => void }) {
-  const { s, writer, admin, open } = useClub();
+  const { s, me, writer, admin, open } = useClub();
   const [old, setOld] = useState(false);
   const members = s.members.filter((m) => m.active || old), penalties = s.penalties.filter((p) => p.active || old);
+  const rules = s.club.info.split("\n").filter((l) => l.trim()).map((l) => { const i = l.indexOf(":"); return i > 0 ? [l.slice(0, i), l.slice(i + 1).trim()] : [l, ""]; });
   const hasOld = [...s.members, ...s.penalties].some((x) => !x.active);
   return (
     <>
-      <section className="hero flat"><h1>{s.club.name}</h1>{admin && <p className="actions"><button type="button" onClick={() => open({ type: "club" })}>Club bearbeiten</button></p>}</section>
+      <section className="hero flat"><h1>{s.club.name}</h1>{admin && <p className="actions"><button type="button" onClick={() => open({ type: "club" })}>Club bearbeiten</button>{s.dev && <button type="button" onClick={() => open({ type: "dev" })}>Entwicklerbereich</button>}</p>}</section>
       <div className="grid">
         <section>
           <h2>Mitglieder</h2>
           <ul className="rows">{members.map((m) => <li key={m.id} className={m.active ? "" : "off"}>
-            <button type="button" onClick={() => open({ type: "member", id: m.id })}><b>{m.name}</b><span>{m.active ? roleName[m.role] : "Ehemalig"}</span></button>
-            {admin && <button type="button" className="quiet" aria-label={`${m.name} verwalten`} onClick={() => open({ type: "editMember", id: m.id })}>Verwalten</button>}
+            <button type="button" onClick={() => open({ type: "member", id: m.id })}><b>{m.name}</b>{m.active ? <Badge status={s.statuses.find((x) => x.id === m.status_id)} /> : <span>Ehemalig</span>}</button>
+            {admin && (s.dev || m.id === me.id || m.role !== "admin") && <button type="button" className="quiet" aria-label={`${m.name} verwalten`} onClick={() => open({ type: "editMember", id: m.id })}>Verwalten</button>}
           </li>)}</ul>
           {admin && <button type="button" onClick={() => open({ type: "editMember" })}>Mitglied hinzufügen</button>}
         </section>
         <section>
           <h2>Strafenkatalog</h2>
           {!penalties.length && <p className="hint">Noch keine Strafen angelegt.</p>}
-          <ul className="rows">{penalties.map((p) => <li key={p.id} className={p.active ? "" : "off"}>
-            <div><b>{p.name}</b><span>{euro(p.cents)}</span></div>
+          <div className="days">{[...Map.groupBy([...penalties].sort((a, b) => a.cents - b.cents || a.name.localeCompare(b.name, "de")), (p) => p.cents)].map(([cents, items]) => <details key={cents}>
+          <summary><span><b>{euro(cents)}</b><small>{items.length === 1 ? items[0]!.name : `${items.length} Strafen`}</small></span></summary>
+          <ul className="rows">{items.map((p) => <li key={p.id} className={p.active ? "" : "off"}>
+            <div><b>{p.name}</b>{p.scope !== "einer" && <span>{p.scope === "alle" ? "zahlen alle" : "zahlen die anderen"}</span>}</div>
             {writer && <button type="button" className="quiet" aria-label={`${p.name} bearbeiten`} onClick={() => open({ type: "penalty", id: p.id })}>Bearbeiten</button>}
-          </li>)}</ul>
+          </li>)}</ul></details>)}</div>
           {writer && <button type="button" onClick={() => open({ type: "penalty" })}>Strafe hinzufügen</button>}
         </section>
+        {!!rules.length && <section className="full"><h2>Unsere Regeln in Kürze</h2>
+          <dl className="rules">{rules.map(([title, text]) => <div key={title}><dt>{title}</dt><dd>{text}</dd></div>)}</dl></section>}
         <section className="full actions">
           {hasOld && <button type="button" onClick={() => setOld(!old)}>{old ? "Ehemalige ausblenden" : "Ehemalige und alte Strafen zeigen"}</button>}
           {!isDemo && <button type="button" onClick={async () => { await call("POST", "logout", {}).catch(() => {}); reload(); }}>Abmelden</button>}

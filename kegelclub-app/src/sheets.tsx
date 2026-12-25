@@ -1,10 +1,16 @@
 import { useMemo, useState } from "react";
-import { balances, byPenalty, euro, parseEuro, penaltiesIn, today } from "../shared/logic.ts";
-import type { Entry, EntryKind, EventKind, Role } from "../shared/types.ts";
+import { balances, byPenalty, euro, fineEntries, parseEuro, pastEvenings, penaltiesIn, present, today } from "../shared/logic.ts";
+import type { Entry, EntryKind, EventKind, Penalty, Scope } from "../shared/types.ts";
 import { call } from "./api.ts";
-import { Bars, Choice, Dialog, Field, Form, MemberPicker, dayShort, monthName, useClub, type Sheet } from "./ui.tsx";
+import { Columns } from "./charts.tsx";
+import { DevSheet } from "./dev.tsx";
+import { SettleSheet } from "./settle.tsx";
+import { Badge, Bars, Choice, Dialog, Field, Form, MemberPicker, dayParts, dayShort, monthName, useClub, type Sheet } from "./ui.tsx";
 
 const plain = (cents: number) => (cents / 100).toFixed(2).replace(".", ",");
+
+const freshBatch = () => crypto.randomUUID().slice(0, 18);
+const payers: Record<Scope, string> = { einer: "", andere: "zahlen die anderen", alle: "zahlen alle" };
 
 function FineSheet({ eventId, onClose }: { eventId?: string; onClose: () => void }) {
   const { s, save } = useClub();
@@ -14,49 +20,64 @@ function FineSheet({ eventId, onClose }: { eventId?: string; onClose: () => void
   const [ev, setEv] = useState(eventId ?? past[0]?.id ?? "");
   const [who, setWho] = useState<string[]>([]);
   const [count, setCount] = useState<Record<string, number>>({});
+  const [royal, setRoyal] = useState(false);
+  const [query, setQuery] = useState("");
   const [done, setDone] = useState("");
   // Die ID bleibt bei einem erneuten Versuch gleich, damit nichts doppelt gebucht wird.
-  const [batch, setBatch] = useState(() => crypto.randomUUID().slice(0, 18));
-  const list = s.penalties.filter((p) => p.active);
-  const each = list.reduce((n, p) => n + (count[p.id] ?? 0) * p.cents, 0);
-  const add = (id: string, d: number) => { setDone(""); setBatch(crypto.randomUUID().slice(0, 18)); setCount((c) => ({ ...c, [id]: Math.max(0, (c[id] ?? 0) + d) })); };
-  const pick = (ids: string[]) => { setDone(""); setBatch(crypto.randomUUID().slice(0, 18)); setWho(ids); };
+  const [batch, setBatch] = useState(freshBatch);
+  const list = useMemo(() => s.penalties.filter((p) => p.active).sort((a, b) => a.cents - b.cents || a.name.localeCompare(b.name, "de")), [s.penalties]);
+  const often = useMemo(() => {
+    const n = new Map<string, number>();
+    // Gezählt werden Vorfälle, nicht Zahler: sonst stünde ein Kranz für alle immer oben.
+    for (const e of s.entries) if (e.penalty_id && !e.cause_id) n.set(e.penalty_id, (n.get(e.penalty_id) ?? 0) + e.qty);
+    return list.filter((p) => n.has(p.id)).sort((a, b) => n.get(b.id)! - n.get(a.id)!).slice(0, 6);
+  }, [list, s.entries]);
+  const here = present(s, ev);
+  const date = s.events.find((e) => e.id === ev)?.starts_at.slice(0, 10) ?? now;
+  const entries = fineEntries({ who, present: here, penalties: list, count, royal, eventId: ev, date, batch });
+  const total = entries.reduce((n, e) => n + e.cents, 0);
+  const touch = () => { setDone(""); setBatch(freshBatch()); };
+  const add = (id: string, d: number) => { touch(); setCount((c) => ({ ...c, [id]: Math.max(0, (c[id] ?? 0) + d) })); };
+  const picked = list.filter((p) => count[p.id]);
 
   const submit = async () => {
-    const date = s.events.find((e) => e.id === ev)?.starts_at.slice(0, 10) ?? now;
-    const chosen = list.map((p, i) => ({ p, i, qty: count[p.id] ?? 0 })).filter((x) => x.qty);
-    const entries = who.flatMap((m) => chosen.map(({ p, i, qty }) => ({
-      id: `${batch}-${s.members.findIndex((x) => x.id === m)}-${i}`, kind: "strafe", member_id: m, event_id: ev || null, penalty_id: p.id, label: p.name, qty, cents: qty * p.cents, date,
-    })));
     if (await save("POST", "entries", { entries })) {
       const names = who.map((m) => s.members.find((x) => x.id === m)!.name);
-      setDone(`Eingetragen: ${names.length > 3 ? `${names.length} Personen` : names.join(", ")}, zusammen ${euro(each * who.length)}`);
-      setWho([]); setCount({}); setBatch(crypto.randomUUID().slice(0, 18));
+      setDone(`Eingetragen für ${names.length > 3 ? `${names.length} Personen` : names.join(", ")}: ${euro(total)}`);
+      setWho([]); setCount({}); setQuery(""); setBatch(freshBatch());
     }
   };
+  const tile = (p: Penalty) => (
+    <div key={p.id} className={count[p.id] ? "on" : ""}>
+      <button type="button" onClick={() => add(p.id, 1)} aria-label={`${p.name} hinzufügen`}><b>{p.name}</b><span>{euro(p.cents * (royal ? 2 : 1))}{payers[p.scope] && `, ${payers[p.scope]}`}</span></button>
+      {!!count[p.id] && <button type="button" className="minus" onClick={() => add(p.id, -1)} aria-label={`${p.name} verringern`}>{count[p.id]}×<span aria-hidden="true">−</span></button>}
+    </div>
+  );
+  const found = query.trim() ? list.filter((p) => p.name.toLowerCase().includes(query.trim().toLowerCase())) : null;
+  const prices = [...Map.groupBy(list, (p) => p.cents)];
+  const group = picked.some((p) => p.scope !== "einer");
   return (
     <Dialog title="Strafen eintragen" onClose={onClose}>
       {!list.length ? <p>Der Strafenkatalog ist noch leer. Leg zuerst unter „Club“ eure Strafen an.</p> : (
-        <Form onSubmit={submit} label={who.length && each ? `${euro(each * who.length)} eintragen` : "Eintragen"} disabled={!who.length || !each}>
+        <Form onSubmit={submit} label={total ? `${euro(total)} eintragen` : "Eintragen"} disabled={!entries.length}>
           <Field label="Termin">
-            <select id="fine-event" value={ev} onChange={(e) => setEv(e.target.value)}>
+            <select id="fine-event" value={ev} onChange={(e) => { touch(); setEv(e.target.value); }}>
               {past.map((e) => <option key={e.id} value={e.id}>{e.title}, {dayShort(e.starts_at)}</option>)}
               <option value="">Ohne Termin, heute</option>
             </select>
           </Field>
-          <MemberPicker picked={who} onChange={pick} />
+          <MemberPicker legend="Wer war es?" picked={who} present={here} onChange={(ids) => { touch(); setWho(ids); }} />
+          <label className="switch"><input id="fine-royal" type="checkbox" checked={royal} onChange={(e) => { touch(); setRoyal(e.target.checked); }} /><span><b>Königspartie</b> Alle Strafen zählen doppelt</span></label>
           <fieldset>
             <legend>Wofür?</legend>
-            <div className="fines">
-              {list.map((p) => (
-                <div key={p.id} className={count[p.id] ? "on" : ""}>
-                  <button type="button" onClick={() => add(p.id, 1)} aria-label={`${p.name} hinzufügen`}><b>{p.name}</b><span>{euro(p.cents)}</span></button>
-                  {!!count[p.id] && <button type="button" className="minus" onClick={() => add(p.id, -1)} aria-label={`${p.name} verringern`}>{count[p.id]}×<span aria-hidden="true">−</span></button>}
-                </div>
-              ))}
-            </div>
+            <input id="fine-search" type="search" aria-label="Strafe suchen" placeholder="Strafe suchen" value={query} onChange={(e) => setQuery(e.target.value)} onKeyDown={(e) => e.key === "Enter" && e.preventDefault()} />
+            {found ? (found.length ? <div className="fines">{found.map(tile)}</div> : <p className="hint">Keine Strafe gefunden. Unter „Kasse“ kannst du eine Sonderstrafe buchen.</p>) : <>
+              {!!often.length && <><h3>Häufig</h3><div className="fines">{often.map(tile)}</div></>}
+              <details className="all" open={!often.length || undefined}><summary>Alle {list.length} Strafen</summary>
+                {prices.map(([cents, items]) => <div key={cents}><h3>{euro(cents)}</h3><div className="fines">{items.map(tile)}</div></div>)}</details>
+            </>}
           </fieldset>
-          <p className="done" role="status">{done || (who.length > 1 && each ? `${who.length} Personen × ${euro(each)}` : "")}</p>
+          <p className="done" role="status">{done || (picked.length ? `${picked.map((p) => `${count[p.id]}× ${p.name}`).join(", ")}${group && who.length ? `. Es zahlen ${new Set(entries.map((e) => e.member_id)).size} Personen.` : ""}` : "")}</p>
         </Form>
       )}
     </Dialog>
@@ -93,7 +114,7 @@ function BookingSheet({ memberId, kind: first = "zahlung", onClose }: { memberId
   const change = (k: EntryKind) => { setKind(k); if (!touched) setAmount(preset(k, who[0])); };
   const pick = (ids: string[]) => { setWho(ids); if (!touched && kind === "zahlung") setAmount(ids.length === 1 ? preset(kind, ids[0]) : ""); };
   const submit = async () => {
-    const base = { kind, label: label.trim() || fallback, qty: 1, cents, date, event_id: null, penalty_id: null };
+    const base = { kind, label: label.trim() || fallback, qty: 1, cents, date, event_id: null, penalty_id: null, cause_id: null, group_id: null };
     const entries = personal ? who.map((m) => ({ ...base, id: `${batch}-${s.members.findIndex((x) => x.id === m)}`, member_id: m })) : [{ ...base, id: batch, member_id: null }];
     if (await save("POST", "entries", { entries }, `${kinds.find((k) => k[0] === kind)![1]} über ${euro(cents! * entries.length)} gebucht`)) onClose();
   };
@@ -122,11 +143,15 @@ function MemberSheet({ id, onClose }: { id: string; onClose: () => void }) {
   const own = s.entries.filter((e) => e.member_id === id);
   const saldo = balances(own).get(id) ?? 0;
   const year = today().slice(0, 4);
-  const fines = byPenalty(penaltiesIn(own, year));
+  const fines = byPenalty(penaltiesIn(own, year), s.penalties);
+  const nights = pastEvenings(s.events, "").filter((e) => e.starts_at.slice(0, 10) >= m.joined).slice(-8);
+  const perNight = nights.map((e) => own.reduce((n, x) => (x.kind === "strafe" && x.event_id === e.id ? n + x.cents : n), 0));
   return (
     <Dialog title={m.name} onClose={onClose}>
+      <p><Badge status={s.statuses.find((x) => x.id === m.status_id)} /></p>
       <p className="figure"><strong className={saldo > 0 ? "due" : ""}>{euro(Math.abs(saldo))}</strong><span>{saldo > 0 ? "offen" : saldo < 0 ? "Guthaben" : "alles bezahlt"}</span></p>
       {writer && <button type="button" className="primary wide" onClick={() => open({ type: "booking", memberId: id })}>Zahlung buchen</button>}
+      {perNight.some(Boolean) && <><h3>Strafen an den letzten Kegelabenden</h3><Columns values={perNight} names={nights.map((e) => { const d = dayParts(e.starts_at); return `${d.day}.\n${d.month}`; })} format={euro} /></>}
       <h3>Strafen {year}</h3>
       {fines.length ? <Bars bars={fines} format={euro} detail={(b) => `${(b as (typeof fines)[number]).qty}×`} /> : <p className="hint">Noch keine Strafen in diesem Jahr.</p>}
       <h3>Letzte Buchungen</h3>
@@ -162,10 +187,17 @@ function EventSheet({ id, onClose }: { id?: string; onClose: () => void }) {
   const old = s.events.find((e) => e.id === id);
   const lastPlace = s.events.filter((e) => e.kind === "kegeln").at(-1);
   const [newId] = useState(() => crypto.randomUUID());
-  const [f, set] = useState(() => old ?? { id: newId, title: "Kegelabend", kind: "kegeln" as EventKind, starts_at: `${today()}T${lastPlace?.starts_at.slice(11) ?? "19:30"}`, place: lastPlace?.place ?? "", note: "", cancelled: 0 });
+  const shift = (d: string, days: number) => { const x = new Date(`${d}T12:00:00Z`); x.setUTCDate(x.getUTCDate() + days); return x.toISOString().slice(0, 10); };
+  const [times, setTimes] = useState("1");
+  const [f, set] = useState(() => old ?? { id: newId, title: "Kegelabend", kind: "kegeln" as EventKind, starts_at: `${lastPlace ? shift(lastPlace.starts_at.slice(0, 10), 28) : today()}T${lastPlace?.starts_at.slice(11) ?? "16:00"}`, place: lastPlace?.place ?? "", note: "", cancelled: 0 });
   const send = async (cancelled: number, msg: string) => {
     const { id: key, ...body } = f;
-    if (await save("PUT", `events/${key}`, { ...body, cancelled }, msg)) onClose();
+    const n = old || f.kind !== "kegeln" ? 1 : Number(times);
+    for (let i = 0; i < n; i++) {
+      const starts_at = `${shift(f.starts_at.slice(0, 10), 28 * i)}${f.starts_at.slice(10)}`;
+      if (!(await save("PUT", `events/${key}${i ? `-${i}` : ""}`, { ...body, starts_at, cancelled }, i === n - 1 ? (n > 1 ? `${n} Termine gespeichert` : msg) : undefined))) return;
+    }
+    onClose();
   };
   const titles: Record<EventKind, string> = { kegeln: "Kegelabend", tour: "Kegeltour", sonstiges: "" };
   return (
@@ -176,6 +208,8 @@ function EventSheet({ id, onClose }: { id?: string; onClose: () => void }) {
           onChange={(kind) => set({ ...f, kind, title: f.title === titles[f.kind] ? titles[kind] : f.title })} />
         <Field label="Titel"><input id="ev-title" maxLength={80} value={f.title} onChange={(e) => set({ ...f, title: e.target.value })} /></Field>
         <Field label="Beginn"><input id="ev-start" type="datetime-local" value={f.starts_at} onChange={(e) => set({ ...f, starts_at: e.target.value.slice(0, 16) })} /></Field>
+        {!old && f.kind === "kegeln" && <Field label="Wiederholen"><select id="ev-times" value={times} onChange={(e) => setTimes(e.target.value)}>
+          <option value="1">Nur dieser Termin</option><option value="3">3 Termine, alle vier Wochen</option><option value="6">6 Termine, alle vier Wochen</option><option value="13">13 Termine, alle vier Wochen (ein Jahr)</option></select></Field>}
         <Field label="Ort"><input id="ev-place" maxLength={120} value={f.place} onChange={(e) => set({ ...f, place: e.target.value })} /></Field>
         <Field label="Notiz"><textarea id="ev-note" rows={3} maxLength={1000} value={f.note} onChange={(e) => set({ ...f, note: e.target.value })} /></Field>
       </Form>
@@ -187,11 +221,11 @@ function EditMemberSheet({ id, onClose }: { id?: string; onClose: () => void }) 
   const { s, me, save } = useClub();
   const [key] = useState(() => id ?? crypto.randomUUID());
   const old = s.members.find((m) => m.id === key);
-  const [f, set] = useState(() => old ?? { id: key, name: "", role: "mitglied" as Role, active: 1, joined: today() });
+  const [f, set] = useState(() => old ?? { id: key, name: "", active: 1, joined: today() });
   const [invite, setInvite] = useState("");
   const [copied, setCopied] = useState(false);
   const [error, setError] = useState("");
-  const store = (active: number, msg: string) => save("PUT", `members/${key}`, { name: f.name, role: f.role, joined: f.joined, active }, msg);
+  const store = (active: number, msg: string) => save("PUT", `members/${key}`, { name: f.name, joined: f.joined, active }, msg);
   const newCode = async () => {
     try { setInvite((await call("POST", `members/${key}/code`, {})).code); setCopied(false); setError(""); }
     catch (e) { setError((e as Error).message); }
@@ -202,13 +236,7 @@ function EditMemberSheet({ id, onClose }: { id?: string; onClose: () => void }) 
       <Form onSubmit={async () => { const isNew = !old; if (await store(f.active, "Mitglied gespeichert")) { if (isNew) await newCode(); else onClose(); } }} label="Speichern" disabled={!f.name.trim() || !f.joined}
         extra={old && old.id !== me.id && <button type="button" onClick={async () => { if (await store(old.active ? 0 : 1, old.active ? `${old.name} ist jetzt ehemalig` : `${old.name} ist wieder aktiv`)) onClose(); }}>{old.active ? "Austragen" : "Wieder aufnehmen"}</button>}>
         <Field label="Name"><input id="mem-name" maxLength={40} value={f.name} onChange={(e) => set({ ...f, name: e.target.value })} /></Field>
-        <Field label="Rolle">
-          <select id="mem-role" value={f.role} disabled={key === me.id} onChange={(e) => set({ ...f, role: e.target.value as Role })}>
-            <option value="mitglied">Mitglied: sieht alles, sagt für sich zu oder ab</option>
-            <option value="pflege">Kassenwart: trägt Strafen, Buchungen und Termine ein</option>
-            <option value="admin">Admin: verwaltet zusätzlich Mitglieder und Zugänge</option>
-          </select>
-        </Field>
+        <p className="hint">Status und Rechte legt nur der Entwickler fest.</p>
         <Field label="Dabei seit"><input id="mem-joined" type="date" value={f.joined} onChange={(e) => set({ ...f, joined: e.target.value })} /></Field>
       </Form>
       {old && !!old.active && <>
@@ -233,14 +261,16 @@ function PenaltySheet({ id, onClose }: { id?: string; onClose: () => void }) {
   const old = s.penalties.find((p) => p.id === id);
   const [name, setName] = useState(old?.name ?? "");
   const [amount, setAmount] = useState(old ? plain(old.cents) : "");
+  const [scope, setScope] = useState<Scope>(old?.scope ?? "einer");
   const cents = parseEuro(amount);
-  const send = async (active: number, msg: string) => { if (await save("PUT", `penalties/${key}`, { name, cents, active }, msg)) onClose(); };
+  const send = async (active: number, msg: string) => { if (await save("PUT", `penalties/${key}`, { name, cents, active, scope }, msg)) onClose(); };
   return (
     <Dialog title={old ? "Strafe bearbeiten" : "Neue Strafe"} onClose={onClose}>
       <Form onSubmit={() => send(1, "Strafe gespeichert")} label="Speichern" disabled={!name.trim() || !cents}
         extra={old && <button type="button" onClick={() => send(old.active ? 0 : 1, old.active ? "Strafe aus dem Katalog genommen" : "Strafe ist wieder im Katalog")} disabled={!name.trim() || !cents}>{old.active ? "Aus Katalog nehmen" : "Wieder aufnehmen"}</button>}>
-        <Field label="Name"><input id="pen-name" maxLength={40} value={name} onChange={(e) => setName(e.target.value)} /></Field>
+        <Field label="Name"><input id="pen-name" maxLength={80} value={name} onChange={(e) => setName(e.target.value)} /></Field>
         <Field label="Betrag in Euro" hint="Schon eingetragene Strafen behalten ihren alten Betrag."><input id="pen-amount" inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value)} placeholder="0,50" /></Field>
+        <fieldset><legend>Wer zahlt?</legend><Choice label="Wer zahlt" value={scope} options={[["einer", "Wer es war"], ["andere", "Alle anderen"], ["alle", "Alle"]]} onChange={setScope} /></fieldset>
       </Form>
     </Dialog>
   );
@@ -249,13 +279,15 @@ function PenaltySheet({ id, onClose }: { id?: string; onClose: () => void }) {
 function ClubSheet({ onClose }: { onClose: () => void }) {
   const { s, save } = useClub();
   const [name, setName] = useState(s.club.name);
+  const [info, setInfo] = useState(s.club.info);
   const [amount, setAmount] = useState(plain(s.club.dues_cents));
   const cents = parseEuro(amount);
   return (
     <Dialog title="Club bearbeiten" onClose={onClose}>
-      <Form onSubmit={async () => { if (await save("PUT", "club", { name, dues_cents: cents }, "Gespeichert")) onClose(); }} label="Speichern" disabled={!name.trim() || cents === null}>
+      <Form onSubmit={async () => { if (await save("PUT", "club", { name, dues_cents: cents, info }, "Gespeichert")) onClose(); }} label="Speichern" disabled={!name.trim() || cents === null}>
         <Field label="Name des Clubs"><input id="club-name" maxLength={80} value={name} onChange={(e) => setName(e.target.value)} /></Field>
         <Field label="Üblicher Beitrag in Euro" hint="Wird beim Buchen von Beiträgen vorgeschlagen."><input id="club-dues" inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value)} /></Field>
+        <Field label="Regeln" hint="Eine Regel je Zeile, zum Beispiel: Abmelden: bis Freitag vor dem Kegelabend"><textarea id="club-info" rows={8} maxLength={4000} value={info} onChange={(e) => setInfo(e.target.value)} /></Field>
       </Form>
     </Dialog>
   );
@@ -269,6 +301,8 @@ export function Sheets({ sheet, onClose }: { sheet: Sheet; onClose: () => void }
     case "event": return <EventSheet id={sheet.id} onClose={onClose} />;
     case "editMember": return <EditMemberSheet id={sheet.id} onClose={onClose} />;
     case "penalty": return <PenaltySheet id={sheet.id} onClose={onClose} />;
+    case "settle": return <SettleSheet eventId={sheet.eventId} onClose={onClose} />;
+    case "dev": return <DevSheet onClose={onClose} />;
     case "club": return <ClubSheet onClose={onClose} />;
   }
 }

@@ -30,9 +30,11 @@ Du brauchst ein Cloudflare-Konto. Für einen Club sollte der kostenlose Tarif re
 3. `npm run deploy`
 4. `npx wrangler secret put SETUP_KEY` und einen langen, zufälligen Schlüssel eingeben
 5. Die angezeigte Adresse öffnen, Club mit dem Schlüssel anlegen, Mitglieder unter „Club“ einladen
-6. `npx wrangler secret delete SETUP_KEY`, denn der Schlüssel wird danach nicht mehr gebraucht
+6. Unter „Club“ den Entwicklerbereich öffnen, Passwort festlegen und unter „System“ die Clubdaten importieren
+7. `npx wrangler secret delete SETUP_KEY`, denn der Schlüssel wird danach nicht mehr gebraucht
 
-Lege gleich einen zweiten Admin an. Ohne Admin kann niemand neue Zugangscodes erstellen.
+Erstelle gleich einen Zugangscode für dich selbst und bewahre ihn sicher auf. Andere Admins können deinen
+Zugang aus Sicherheitsgründen nicht zurücksetzen.
 
 Sicherung der Daten: `npx wrangler d1 export kegelclub --remote --output sicherung.sql`
 Die Datei enthält Namen und Beträge und gehört nicht ins Repository.
@@ -42,8 +44,21 @@ Die Datei enthält Namen und Beträge und gehört nicht ins Repository.
 | Rolle | Darf |
 | --- | --- |
 | Mitglied | alles sehen, für sich zu- und absagen |
-| Kassenwart | zusätzlich Strafen, Buchungen, Termine, Teilnahme und Strafenkatalog pflegen |
+| Eintragen | zusätzlich Strafen, Buchungen, Termine, Teilnahme und Strafenkatalog pflegen |
 | Admin | zusätzlich Mitglieder, Zugangscodes und Clubdaten verwalten |
+| Besitzer | alles, dazu der Entwicklerbereich. Das ist, wer den Club einrichtet |
+
+Der **Status** (etwa Vorstand) ist ein sichtbarer Titel und unabhängig von den Rechten.
+Beides ändert nur der Besitzer im Entwicklerbereich, der zusätzlich ein Passwort verlangt.
+Der Server speichert davon nur einen Hash und sperrt nach fünf Fehlversuchen für 15 Minuten.
+
+Passwort vergessen: `npx wrangler d1 execute kegelclub --remote --command "UPDATE club SET dev_hash = NULL, dev_lock = 0"`.
+Danach legst du beim nächsten Öffnen ein neues fest.
+
+## Clubdaten
+
+Dieses Repository ist öffentlich. Echte Namen und der Strafenkatalog liegen deshalb in `club.local.json`,
+das git ignoriert. Dieselbe Datei wird im Entwicklerbereich importiert und, falls vorhanden, im Entwurf benutzt.
 
 Es gibt keine Passwörter. Jedes Mitglied bekommt einen persönlichen Code als Link.
 Ein neuer Code sperrt den alten und meldet andere Geräte ab.
@@ -53,6 +68,8 @@ Ein neuer Code sperrt den alten und meldet andere Geräte ab.
 - Offen je Mitglied = Strafen + Beiträge − Zahlungen
 - Kassenstand = Zahlungen + Einnahmen − Ausgaben. Offene Strafen zählen erst, wenn sie bezahlt sind.
 - Teilnahme zählt Zusagen zu vergangenen Kegelabenden ab dem Eintrittsdatum. Wer anders als angekündigt da war, wird unter „Termine“ korrigiert.
+- Abrechnung eines Abends: Beitrag für alle. Wer fehlt, zahlt zusätzlich den Durchschnitt der Anwesenden, unentschuldigt kommt die Strafe dafür dazu, Notfälle zahlen nichts.
+- Strafen können für den Verursacher, für alle anderen (Kranz) oder für alle gelten. Bei der Königspartie zählen sie doppelt.
 - Beträge sind ganze Cent. Gelöschte Buchungen bleiben als storniert in der Datenbank.
 
 ## Aufbau

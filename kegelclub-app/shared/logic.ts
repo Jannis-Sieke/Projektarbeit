@@ -1,4 +1,4 @@
-import type { ClubEvent, Entry, Member, Role, Rsvp, State } from "./types.ts";
+import type { ClubEvent, Entry, Member, Penalty, Role, Rsvp, State } from "./types.ts";
 
 export const canWrite = (role: Role) => role === "admin" || role === "pflege";
 
@@ -56,11 +56,11 @@ export function ranking(members: Member[], fines: Entry[], penaltyId: string): B
     .sort(desc);
 }
 
-export function byPenalty(fines: Entry[]): (Bar & { qty: number })[] {
+export function byPenalty(fines: Entry[], catalog: Penalty[]): (Bar & { qty: number })[] {
   const out = new Map<string, Bar & { qty: number }>();
   for (const e of fines) {
     const key = e.penalty_id ?? "frei";
-    const b = out.get(key) ?? { id: key, name: e.penalty_id ? e.label : "Sonstige", value: 0, qty: 0 };
+    const b = out.get(key) ?? { id: key, name: catalog.find((p) => p.id === e.penalty_id)?.name ?? "Sonstige", value: 0, qty: 0 };
     b.value += e.cents;
     b.qty += e.qty;
     out.set(key, b);
@@ -99,4 +99,76 @@ export function priciest(events: ClubEvent[], fines: Entry[]): { event: ClubEven
     if (cents > (best?.cents ?? 0)) best = { event, cents };
   }
   return best;
+}
+
+/** Wer an einem Termin dabei ist. Ohne gepflegte Teilnahme gelten alle aktiven Mitglieder. */
+export function present(s: State, eventId: string): string[] {
+  const active = s.members.filter((m) => m.active).map((m) => m.id);
+  const yes = active.filter((id) => s.rsvps.some((r) => r.event_id === eventId && r.member_id === id && r.status === "ja"));
+  return yes.length ? yes : active;
+}
+
+export type NewEntry = Omit<Entry, "created_by">;
+
+/** Baut die Buchungen für Strafen, auch wenn andere als der Verursacher zahlen. */
+export function fineEntries(o: {
+  who: string[]; present: string[]; penalties: Penalty[]; count: Record<string, number>; royal: boolean;
+  eventId: string; date: string; batch: string;
+}): NewEntry[] {
+  const out: NewEntry[] = [];
+  const push = (p: Penalty, payer: string, cause: string | null, group: string | null) => {
+    const qty = o.count[p.id]!;
+    out.push({
+      id: `${o.batch}-${out.length}`, kind: "strafe", member_id: payer, event_id: o.eventId || null, penalty_id: p.id,
+      label: o.royal ? `${p.name} (Königspartie)` : p.name, qty, cents: qty * p.cents * (o.royal ? 2 : 1), date: o.date, cause_id: cause, group_id: group,
+    });
+  };
+  o.penalties.filter((p) => o.count[p.id]).forEach((p, i) => o.who.forEach((w, j) => {
+    if (p.scope === "einer") return push(p, w, null, null);
+    for (const payer of o.present) if (p.scope === "alle" || payer !== w) push(p, payer, w, `${o.batch}-g${i}-${j}`);
+  }));
+  return out;
+}
+
+export type Absence = "entschuldigt" | "unentschuldigt" | "befreit";
+
+/**
+ * Rechnet einen Kegelabend ab: Beitrag für alle, und wer fehlt, zahlt zusätzlich
+ * den Durchschnitt der Strafen der Anwesenden. Befreite zahlen nichts.
+ */
+export function settle(o: { fines: Entry[]; present: string[]; absent: Record<string, Absence>; dues: number; penalty?: Penalty; event: ClubEvent; batch: string }) {
+  const here = new Set(o.present);
+  const total = sum(o.fines.filter((e) => e.kind === "strafe" && e.event_id === o.event.id && here.has(e.member_id!) && e.penalty_id !== o.penalty?.id));
+  const average = o.present.length ? Math.round(total / o.present.length) : 0;
+  const entries: NewEntry[] = [];
+  const add = (kind: Entry["kind"], member_id: string, label: string, cents: number, penalty_id: string | null = null) => {
+    if (cents > 0) entries.push({ id: `${o.batch}-${entries.length}`, kind, member_id, event_id: o.event.id, penalty_id, label, qty: 1, cents, date: o.event.starts_at.slice(0, 10), cause_id: null, group_id: null });
+  };
+  for (const id of o.present) add("beitrag", id, "Beitrag Kegelabend", o.dues);
+  for (const [id, how] of Object.entries(o.absent)) {
+    if (how === "befreit") continue;
+    add("beitrag", id, "Beitrag Kegelabend", o.dues);
+    add("beitrag", id, "Durchschnitt (gefehlt)", average);
+    if (how === "unentschuldigt" && o.penalty) add("strafe", id, o.penalty.name, o.penalty.cents, o.penalty.id);
+  }
+  return { average, entries };
+}
+
+/** Kassenstand nach jedem Tag mit Geldbewegung. */
+export function cashHistory(entries: Entry[]): { date: string; value: number }[] {
+  const days = new Map<string, Entry[]>();
+  for (const e of entries) if (e.kind !== "strafe" && e.kind !== "beitrag") days.set(e.date, [...(days.get(e.date) ?? []), e]);
+  let value = 0;
+  return [...days].sort(([a], [b]) => a.localeCompare(b)).map(([date, list]) => ({ date, value: (value += cash(list)) }));
+}
+
+/** Besondere Würfe (Kranz, alle Neune) je Werfer. Ein Wurf zählt einmal, egal wie viele zahlen. */
+export function specials(members: Member[], fines: Entry[]): Bar[] {
+  const seen = new Set<string>(), count = new Map<string, number>();
+  for (const e of fines) {
+    if (!e.cause_id || !e.group_id || seen.has(e.group_id)) continue;
+    seen.add(e.group_id);
+    count.set(e.cause_id, (count.get(e.cause_id) ?? 0) + e.qty);
+  }
+  return [...count].map(([id, value]) => ({ id, value, name: members.find((m) => m.id === id)?.name ?? "" })).sort(desc);
 }

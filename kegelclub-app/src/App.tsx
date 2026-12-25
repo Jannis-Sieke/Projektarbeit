@@ -30,7 +30,7 @@ function Entrance({ setup, code, onDone }: { setup: boolean; code: string; onDon
         <Form onSubmit={send} label={setup ? "Club anlegen" : "Anmelden"} disabled={setup ? !(f.key && f.club.trim() && f.name.trim()) : !f.code.trim()}>
           {setup ? <>
             <Field label="Name des Clubs">{input("club")}</Field>
-            <Field label="Dein Name">{input("name")}</Field>
+            <Field label="Dein Name" hint="Du wirst Besitzer der App und bekommst alle Rechte.">{input("name")}</Field>
             <Field label="Einrichtungsschlüssel" hint="Das ist der SETUP_KEY, den du beim Veröffentlichen festgelegt hast.">{input("key", "password")}</Field>
           </> : <Field label="Zugangscode" hint="Den Code bekommst du von eurem Admin.">{input("code")}</Field>}
           {error && <p className="warn" role="alert">{error}</p>}
@@ -91,7 +91,7 @@ export function App() {
   if (!s) return <main className="entrance"><Pins /><p role="status">{failed || "Wird geladen"}</p>{failed && <button type="button" onClick={load}>Noch einmal versuchen</button>}</main>;
 
   const me = s.members.find((m) => m.id === s.me)!;
-  const ctx: Ctx = { s, me, writer: canWrite(me.role), admin: me.role === "admin", open: setSheet, save };
+  const ctx: Ctx = { s, me, writer: canWrite(me.role), admin: me.role === "admin", open: setSheet, save, reload: load };
   const message = toast && (
     <div className={toast.bad ? "toast bad" : "toast"} role={toast.bad ? "alert" : "status"}>
       <span>{toast.text}</span>
@@ -100,8 +100,8 @@ export function App() {
   );
   return (
     <ClubCtx.Provider value={ctx}>
-      {isDemo && <div className="demo"><span>Entwurf mit erfundenen Daten</span>
-        <button type="button" onClick={() => save("POST", "demo", { me: ctx.writer ? "m1" : "m0" })}>{ctx.writer ? "Als Mitglied ansehen" : "Als Kassenwart ansehen"}</button></div>}
+      {isDemo && <div className="demo"><span>Beträge und Termine erfunden</span>
+        <button type="button" onClick={() => save("POST", "demo", { writer: !ctx.writer })}>{ctx.writer ? "Als Mitglied ansehen" : "Mit allen Rechten ansehen"}</button></div>}
       <nav aria-label="Bereiche">{tabs.map(([id, name, d]) => (
         <a key={id} href={`#${id}`} aria-current={tab === id ? "page" : undefined}><svg viewBox="0 0 24 24" aria-hidden="true"><path d={d} /></svg>{name}</a>
       ))}</nav>

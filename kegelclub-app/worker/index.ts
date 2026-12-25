@@ -11,6 +11,9 @@ type Body = Record<string, unknown>;
 
 const ALPHABET = "23456789ABCDEFGHJKLMNPQRSTUVWXYZ"; // 32 Zeichen, ohne 0/O und 1/I
 const SESSION_DAYS = 365;
+const DEV_MINUTES = 30;
+const SCOPES = ["einer", "andere", "alle"] as const;
+const ROLES = ["admin", "pflege", "mitglied"] as const;
 
 const json = (data: unknown, status = 200, headers: Record<string, string> = {}) =>
   new Response(JSON.stringify(data), {
@@ -61,7 +64,7 @@ async function startSession(req: Request, db: D1Database, memberId: string) {
   const token = random(40);
   await db.batch([
     db.prepare("DELETE FROM sessions WHERE expires < ?").bind(Date.now()),
-    db.prepare("INSERT INTO sessions VALUES (?, ?, ?)").bind(await sha(token), memberId, Date.now() + SESSION_DAYS * 864e5),
+    db.prepare("INSERT INTO sessions (token_hash, member_id, expires) VALUES (?, ?, ?)").bind(await sha(token), memberId, Date.now() + SESSION_DAYS * 864e5),
   ]);
   return json({ ok: true }, 200, { "set-cookie": cookie(req, token, SESSION_DAYS) });
 }
@@ -86,7 +89,7 @@ async function handle(req: Request, env: Env): Promise<Response> {
     if (await db.prepare("SELECT 1 FROM club").first()) throw new Fail(409, "Der Club ist schon eingerichtet.");
     // Die feste ID 1 lässt bei zwei gleichzeitigen Versuchen den zweiten scheitern.
     await db.batch([
-      db.prepare("INSERT INTO club (id, name) VALUES (1, ?)").bind(clubName),
+      db.prepare("INSERT INTO club (id, name, owner_id) VALUES (1, ?, ?)").bind(clubName, memberId),
       db.prepare("INSERT INTO members (id, name, role, joined) VALUES (?, ?, 'admin', ?)").bind(memberId, name, today()),
     ]);
     return startSession(req, db, memberId);
@@ -102,8 +105,8 @@ async function handle(req: Request, env: Env): Promise<Response> {
   const tokenHash = token ? await sha(token) : "";
   const me = token
     ? await db.prepare(
-        "SELECT m.id, m.name, m.role FROM sessions s JOIN members m ON m.id = s.member_id WHERE s.token_hash = ? AND s.expires > ? AND m.active = 1",
-      ).bind(tokenHash, Date.now()).first<Pick<Member, "id" | "name" | "role">>()
+        "SELECT m.id, m.name, m.role, s.dev_until, (SELECT owner_id FROM club) AS owner_id FROM sessions s JOIN members m ON m.id = s.member_id WHERE s.token_hash = ? AND s.expires > ? AND m.active = 1",
+      ).bind(tokenHash, Date.now()).first<Pick<Member, "id" | "name" | "role"> & { dev_until: number; owner_id: string }>()
     : null;
   if (!me) {
     const club = await db.prepare("SELECT 1 FROM club").first();
@@ -112,6 +115,16 @@ async function handle(req: Request, env: Env): Promise<Response> {
   const writer = () => { if (!canWrite(me.role)) throw new Fail(403, "Dafür fehlt dir die Berechtigung."); };
   const admin = () => { if (me.role !== "admin") throw new Fail(403, "Das kann nur ein Admin."); };
 
+  const isOwner = me.id === me.owner_id;
+  const owner = () => { if (!isOwner) throw new Fail(403, "Dieser Bereich gehört dem Entwickler."); };
+  const dev = () => { owner(); if (me.dev_until < Date.now()) throw new Fail(403, "Der Entwicklerbereich ist gesperrt. Gib dein Passwort noch einmal ein."); };
+  /** Andere Admins und den Besitzer darf nur der Besitzer ändern, sonst könnte man sich mit deren Code anmelden. */
+  const guard = async (memberId: string) => {
+    if (isOwner || memberId === me.id) return;
+    const t = await db.prepare("SELECT role FROM members WHERE id = ?").bind(memberId).first<{ role: Role }>();
+    if (memberId === me.owner_id || t?.role === "admin") throw new Fail(403, "Andere Admins kann nur der Entwickler ändern.");
+  };
+
   switch (route) {
     case "POST logout":
       await db.prepare("DELETE FROM sessions WHERE token_hash = ?").bind(tokenHash).run();
@@ -119,15 +132,18 @@ async function handle(req: Request, env: Env): Promise<Response> {
 
     case "GET state": {
       const r = await db.batch<any>([
-        db.prepare("SELECT name, dues_cents FROM club"),
-        db.prepare("SELECT id, name, role, active, joined FROM members ORDER BY name COLLATE NOCASE"),
+        db.prepare("SELECT name, dues_cents, owner_id, info, dev_hash IS NOT NULL AS has_dev FROM club"),
+        db.prepare("SELECT id, name, role, active, joined, status_id FROM members ORDER BY name COLLATE NOCASE"),
         db.prepare("SELECT * FROM penalties ORDER BY rowid"),
         db.prepare("SELECT * FROM events ORDER BY starts_at"),
         db.prepare("SELECT * FROM rsvps"),
-        db.prepare("SELECT id, kind, member_id, event_id, penalty_id, label, qty, cents, date, created_by FROM entries WHERE voided_at IS NULL ORDER BY date DESC, created_at DESC, rowid DESC"),
+        db.prepare("SELECT id, kind, member_id, event_id, penalty_id, label, qty, cents, date, created_by, cause_id, group_id FROM entries WHERE voided_at IS NULL ORDER BY date DESC, created_at DESC, rowid DESC"),
+        db.prepare("SELECT * FROM statuses ORDER BY rowid"),
       ]);
-      const [club, members, penalties, events, rsvps, entries] = r.map((x) => x.results);
-      return json({ me: me.id, club: club![0], members, penalties, events, rsvps, entries });
+      const [club, members, penalties, events, rsvps, entries, statuses] = r.map((x) => x.results);
+      const { has_dev, ...info } = club![0];
+      const devState = !isOwner ? null : !has_dev ? "neu" : me.dev_until < Date.now() ? "zu" : "offen";
+      return json({ me: me.id, dev: devState, statuses, club: info, members, penalties, events, rsvps, entries });
     }
 
     case "POST entries": {
@@ -138,6 +154,7 @@ async function handle(req: Request, env: Env): Promise<Response> {
         const row: Omit<Entry, "created_by"> = {
           id: id(e.id), kind, label: str(e, "label"), qty: int(e, "qty", 1, 999), cents: int(e, "cents", 1, 10_000_000),
           date: when(e, "date", false), member_id: optId(e.member_id), event_id: optId(e.event_id), penalty_id: optId(e.penalty_id),
+          cause_id: optId(e.cause_id), group_id: optId(e.group_id),
         };
         if ((kind === "einnahme" || kind === "ausgabe") !== (row.member_id === null)) throw new Fail(400, "Mitglied passt nicht zur Buchungsart");
         return row;
@@ -145,9 +162,9 @@ async function handle(req: Request, env: Env): Promise<Response> {
       // Eine Anweisung für alle Zeilen: ganz oder gar nicht. Die IDs kommen vom Gerät,
       // ein erneutes Senden nach einem Funkloch bucht deshalb nichts doppelt.
       await db.prepare(
-        `INSERT INTO entries (id, kind, member_id, event_id, penalty_id, label, qty, cents, date, created_by, created_at)
+        `INSERT INTO entries (id, kind, member_id, event_id, penalty_id, label, qty, cents, date, cause_id, group_id, created_by, created_at)
          SELECT value ->> 'id', value ->> 'kind', value ->> 'member_id', value ->> 'event_id', value ->> 'penalty_id',
-                value ->> 'label', value ->> 'qty', value ->> 'cents', value ->> 'date', ?2, ?3
+                value ->> 'label', value ->> 'qty', value ->> 'cents', value ->> 'date', value ->> 'cause_id', value ->> 'group_id', ?2, ?3
          FROM json_each(?1) WHERE true ON CONFLICT (id) DO NOTHING`,
       ).bind(JSON.stringify(rows), me.id, new Date().toISOString()).run();
       return json({ ok: true });
@@ -185,27 +202,29 @@ async function handle(req: Request, env: Env): Promise<Response> {
     case "PUT penalties":
       writer();
       await db.prepare(
-        `INSERT INTO penalties (id, name, cents, active) VALUES (?, ?, ?, ?)
-         ON CONFLICT (id) DO UPDATE SET name = excluded.name, cents = excluded.cents, active = excluded.active`,
-      ).bind(id(rawId), str(b, "name", 40), int(b, "cents", 1, 1_000_000), int(b, "active", 0, 1)).run();
+        `INSERT INTO penalties (id, name, cents, active, scope) VALUES (?, ?, ?, ?, ?)
+         ON CONFLICT (id) DO UPDATE SET name = excluded.name, cents = excluded.cents, active = excluded.active, scope = excluded.scope`,
+      ).bind(id(rawId), str(b, "name"), int(b, "cents", 1, 1_000_000), int(b, "active", 0, 1), oneOf(b, "scope", SCOPES)).run();
       return json({ ok: true });
 
     case "PUT members": {
       admin();
       const memberId = id(rawId);
-      const role: Role = oneOf(b, "role", ["admin", "pflege", "mitglied"] as const);
       const active = int(b, "active", 0, 1);
-      if (memberId === me.id && (role !== "admin" || !active)) throw new Fail(400, "Du kannst dir die Adminrechte nicht selbst entziehen.");
+      if (memberId === me.id && !active) throw new Fail(400, "Du kannst dich nicht selbst austragen.");
+      await guard(memberId);
+      // Rechte und Status stehen hier bewusst nicht: die ändert nur "PUT roles".
       await db.prepare(
-        `INSERT INTO members (id, name, role, active, joined) VALUES (?, ?, ?, ?, ?)
-         ON CONFLICT (id) DO UPDATE SET name = excluded.name, role = excluded.role, active = excluded.active, joined = excluded.joined`,
-      ).bind(memberId, str(b, "name", 40), role, active, when(b, "joined", false)).run();
+        `INSERT INTO members (id, name, role, active, joined) VALUES (?, ?, 'mitglied', ?, ?)
+         ON CONFLICT (id) DO UPDATE SET name = excluded.name, active = excluded.active, joined = excluded.joined`,
+      ).bind(memberId, str(b, "name", 40), active, when(b, "joined", false)).run();
       return json({ ok: true });
     }
     case "POST members/code": {
       // Ein neuer Code macht den alten ungültig und meldet die anderen Geräte des Mitglieds ab.
       admin();
       const memberId = id(rawId), code = random(12);
+      await guard(memberId);
       const [r] = await db.batch([
         db.prepare("UPDATE members SET code_hash = ? WHERE id = ? AND active = 1").bind(await sha(code), memberId),
         db.prepare("DELETE FROM sessions WHERE member_id = ? AND token_hash <> ?").bind(memberId, tokenHash),
@@ -216,8 +235,98 @@ async function handle(req: Request, env: Env): Promise<Response> {
 
     case "PUT club":
       admin();
-      await db.prepare("UPDATE club SET name = ?, dues_cents = ? WHERE id = 1").bind(str(b, "name"), int(b, "dues_cents", 0, 1_000_000)).run();
+      await db.prepare("UPDATE club SET name = ?, dues_cents = ?, info = ? WHERE id = 1").bind(str(b, "name"), int(b, "dues_cents", 0, 1_000_000), str(b, "info", 4000, true)).run();
       return json({ ok: true });
+
+    // --- Entwicklerbereich ---
+    // Das Gerät leitet aus dem Passwort per PBKDF2 einen Schlüssel ab und schickt nur diesen.
+    // Hier liegt davon nur ein Hash. So bleibt die Rechenzeit im Gratistarif klein.
+    case "POST devsalt": {
+      owner();
+      await db.prepare("UPDATE club SET dev_salt = ? WHERE dev_salt IS NULL").bind(random(26)).run();
+      return json(await db.prepare("SELECT dev_salt AS salt FROM club").first());
+    }
+    case "POST devset": {
+      owner();
+      const key = str(b, "key", 64);
+      if (!/^[0-9a-f]{64}$/.test(key)) throw new Fail(400, "Ungültiger Schlüssel");
+      const hash = await sha(key);
+      const r = me.dev_until > Date.now()
+        ? await db.prepare("UPDATE club SET dev_hash = ?").bind(hash).run()
+        : await db.prepare("UPDATE club SET dev_hash = ? WHERE dev_hash IS NULL").bind(hash).run();
+      if (!r.meta.changes) throw new Fail(403, "Es gibt schon ein Passwort.");
+      // Ein neues Passwort sperrt den Bereich auf allen anderen Geräten.
+      await db.batch([
+        db.prepare("UPDATE sessions SET dev_until = 0"),
+        db.prepare("UPDATE sessions SET dev_until = ? WHERE token_hash = ?").bind(Date.now() + DEV_MINUTES * 60_000, tokenHash),
+      ]);
+      return json({ ok: true });
+    }
+    case "POST devopen": {
+      owner();
+      const now = Date.now();
+      // Erst den Versuch zählen, dann prüfen: parallele Anfragen umgehen die Sperre so nicht.
+      const c = await db.prepare(
+        `UPDATE club SET dev_fails = CASE WHEN dev_fails >= 5 THEN 1 ELSE dev_fails + 1 END,
+           dev_lock = CASE WHEN dev_fails = 4 THEN ?1 ELSE dev_lock END
+         WHERE dev_lock < ?2 RETURNING dev_hash`,
+      ).bind(now + 15 * 60_000, now).first<{ dev_hash: string | null }>();
+      if (!c) throw new Fail(429, "Zu viele Versuche. Probier es in 15 Minuten noch einmal.");
+      if (!c.dev_hash || c.dev_hash !== (await sha(str(b, "key", 64)))) throw new Fail(403, "Das Passwort stimmt nicht.");
+      await db.batch([
+        db.prepare("UPDATE club SET dev_fails = 0, dev_lock = 0"),
+        db.prepare("UPDATE sessions SET dev_until = ? WHERE token_hash = ?").bind(now + DEV_MINUTES * 60_000, tokenHash),
+      ]);
+      return json({ ok: true });
+    }
+    case "POST devclose":
+      await db.prepare("UPDATE sessions SET dev_until = 0 WHERE token_hash = ?").bind(tokenHash).run();
+      return json({ ok: true });
+
+    case "PUT roles": {
+      dev();
+      const memberId = id(rawId), role = oneOf(b, "role", ROLES);
+      if (memberId === me.id && role !== "admin") throw new Fail(400, "Deine eigenen Rechte bleiben immer vollständig.");
+      await db.prepare("UPDATE members SET role = ?, status_id = ? WHERE id = ?").bind(role, optId(b.status_id), memberId).run();
+      return json({ ok: true });
+    }
+    case "PUT statuses":
+      dev();
+      await db.prepare("INSERT INTO statuses VALUES (?, ?, ?) ON CONFLICT (id) DO UPDATE SET name = excluded.name, color = excluded.color")
+        .bind(id(rawId), str(b, "name", 30), int(b, "color", 0, 5)).run();
+      return json({ ok: true });
+    case "DELETE statuses":
+      dev();
+      await db.batch([
+        db.prepare("UPDATE members SET status_id = NULL WHERE status_id = ?").bind(id(rawId)),
+        db.prepare("DELETE FROM statuses WHERE id = ?").bind(id(rawId)),
+      ]);
+      return json({ ok: true });
+
+    case "POST import": {
+      // Clubdaten aus einer Datei. Vorhandenes bleibt unverändert, ein zweiter Import schadet nicht.
+      dev();
+      const list = (key: string) => {
+        const v = b[key];
+        if (!Array.isArray(v) || v.length > 200 || v.some((x) => !x || typeof x !== "object")) throw new Fail(400, `In der Datei fehlt: ${key}`);
+        return v as Body[];
+      };
+      const statuses = list("statuses").map((x) => ({ id: id(x.id), name: str(x, "name", 30), color: int(x, "color", 0, 5) }));
+      const penalties = list("penalties").map((x) => ({ id: id(x.id), name: str(x, "name"), cents: int(x, "cents", 1, 1_000_000), scope: oneOf(x, "scope", SCOPES) }));
+      const members = list("members").map((x) => ({
+        id: id(x.id), name: str(x, "name", 40), role: oneOf(x, "role", ROLES), status_id: optId(x.status_id), joined: when(x, "joined", false), owner: x.owner === true,
+      }));
+      const mine = members.find((m) => m.owner);
+      await db.batch([
+        db.prepare("UPDATE club SET name = ?, dues_cents = ?, info = ?").bind(str(b, "name"), int(b, "dues_cents", 0, 1_000_000), str(b, "info", 4000, true)),
+        db.prepare("INSERT INTO statuses SELECT value ->> 'id', value ->> 'name', value ->> 'color' FROM json_each(?) WHERE true ON CONFLICT DO NOTHING").bind(JSON.stringify(statuses)),
+        db.prepare("INSERT INTO penalties (id, name, cents, scope) SELECT value ->> 'id', value ->> 'name', value ->> 'cents', value ->> 'scope' FROM json_each(?) WHERE true ON CONFLICT DO NOTHING").bind(JSON.stringify(penalties)),
+        db.prepare("INSERT INTO members (id, name, role, status_id, joined) SELECT value ->> 'id', value ->> 'name', value ->> 'role', value ->> 'status_id', value ->> 'joined' FROM json_each(?) WHERE true ON CONFLICT DO NOTHING")
+          .bind(JSON.stringify(members.filter((m) => !m.owner))),
+        db.prepare("UPDATE members SET status_id = coalesce(?, status_id), joined = coalesce(?, joined) WHERE id = ?").bind(mine?.status_id ?? null, mine?.joined ?? null, me.id),
+      ]);
+      return json({ ok: true });
+    }
   }
   throw new Fail(404, "Nicht gefunden");
 }

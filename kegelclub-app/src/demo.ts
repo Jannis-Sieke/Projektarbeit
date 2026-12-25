@@ -1,72 +1,105 @@
 import type { Call } from "./api.ts";
-import { today } from "../shared/logic.ts";
-import type { Entry, State } from "../shared/types.ts";
+import { fineEntries, settle, today, type NewEntry } from "../shared/logic.ts";
+import type { Entry, Member, Penalty, State, Status } from "../shared/types.ts";
 
-// Erfundene Daten für den Entwurf. Ein fester Startwert hält sie bei jedem Laden gleich.
-let seed = 7;
+interface ClubFile { name: string; info: string; dues_cents: number; statuses: Status[]; penalties: Penalty[]; members: (Member & { owner?: boolean })[] }
+
+// Ohne lokale Clubdatei zeigt der Entwurf erfundene Personen.
+const sample: ClubFile = {
+  name: "Gut Holz 09", dues_cents: 1000, info: "Beginn: jeden vierten Samstag um 16 Uhr",
+  statuses: [{ id: "vorstand", name: "Vorstand", color: 2 }, { id: "mitglied", name: "Mitglied", color: 5 }],
+  penalties: ([["Gossenball", 50, "einer"], ["Klingeln", 100, "einer"], ["Zu spät", 200, "einer"], ["Kranzwurf", 500, "andere"], ["Unentschuldigtes Fehlen", 2000, "einer"]] as const)
+    .map(([name, cents, scope], i) => ({ id: `p${i}`, name, cents, scope, active: 1 })),
+  members: ["Andrea", "Bernd", "Claudia", "Dieter", "Frank", "Heike", "Jörg", "Kalle"].map((name, i) => ({
+    id: `m${i}`, name, role: i ? "mitglied" : "admin", active: 1, joined: "2024-01-01", status_id: i ? "mitglied" : "vorstand", owner: !i })),
+};
+const files = import.meta.glob<ClubFile>("../club.local.json", { eager: true, import: "default" });
+const club = Object.values(files)[0] ?? sample;
+
+// Ein fester Startwert hält die erfundenen Beträge bei jedem Laden gleich.
+let seed = 11;
 const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+const owner = club.members.find((m) => m.owner)!.id;
+const viewer = club.members.find((m) => m.role === "mitglied")!.id;
 
 function build(): State {
-  const names = ["Andrea", "Bernd", "Claudia", "Dieter", "Frank", "Heike", "Jörg", "Kalle", "Moni", "Uwe"];
-  const luck = [0.7, 1.7, 0.5, 1.1, 1, 0.8, 1.3, 2, 0.6, 0.9];
-  const members: State["members"] = names.map((name, i) => ({
-    id: `m${i}`, name, role: i === 0 ? "admin" : i === 4 ? "pflege" : "mitglied", active: 1, joined: i === 8 ? "2026-02-01" : "2019-05-01",
-  }));
-  const penalties: State["penalties"] = ([["Pudel", 50, 3], ["Klingel", 50, 1], ["Zu spät", 200, 0.3], ["Handy am Tisch", 100, 0.5], ["Falsche Bahn", 100, 0.25], ["Unentschuldigt gefehlt", 500, 0]] as const)
-    .map(([name, cents], i) => ({ id: `p${i}`, name, cents, active: 1 }));
-  const weights = [3, 1, 0.3, 0.5, 0.25, 0];
-  const s: State = { me: "m0", club: { name: "Gut Holz 09", dues_cents: 1000 }, members, penalties, events: [], rsvps: [], entries: [] };
+  const members = club.members.map(({ owner: _, ...m }) => ({ ...m, active: 1 }));
+  const penalties = club.penalties.map((p) => ({ ...p, active: 1 }));
+  const s: State = { me: owner, dev: "neu", club: { name: club.name, dues_cents: club.dues_cents, owner_id: owner, info: club.info }, statuses: club.statuses, members, penalties, events: [], rsvps: [], entries: [] };
   let n = 0;
+  const luck = members.map(() => 0.5 + rnd() * 1.3);
+  const book = (list: NewEntry[]) => s.entries.push(...list.map((e) => ({ ...e, id: `e${n++}`, created_by: owner })));
   const add = (e: Partial<Entry> & Pick<Entry, "kind" | "label" | "cents" | "date">) =>
-    s.entries.push({ id: `e${n++}`, member_id: null, event_id: null, penalty_id: null, qty: 1, created_by: "m4", ...e });
+    book([{ id: "", member_id: null, event_id: null, penalty_id: null, qty: 1, cause_id: null, group_id: null, ...e }]);
   const day = (offset: number) => { const d = new Date(`${today()}T12:00:00Z`); d.setUTCDate(d.getUTCDate() + offset); return d; };
-  const friday = (() => { let o = -7; while (day(o).getUTCDay() !== 5) o++; return o; })();
-  add({ kind: "einnahme", label: "Startbestand", cents: 41250, date: day(friday - 28 * 14).toISOString().slice(0, 10) });
+  const at = (offset: number) => day(offset).toISOString().slice(0, 10);
+  const saturday = (() => { let o = -7; while (day(o).getUTCDay() !== 6) o++; return o; })();
+  // Seltene Strafen kommen höchstens einmal je Abend vor.
+  const pick = (mean: number) => (mean < 0.4 ? Number(rnd() < mean) : Math.round(rnd() * 2 * mean));
+  // Wie oft eine Strafe im Mittel je Person und Abend vorkommt.
+  const rate = (p: Penalty) => (/^Gossen?ball/.test(p.name) ? 3 : /^(0 Kegel|Klingeln)/.test(p.name) ? 0.8 : p.cents <= 200 ? 0.06 : p.cents <= 500 ? 0.02 : 0);
+  add({ kind: "einnahme", label: "Startbestand", cents: 64000, date: at(saturday - 28 * 14) });
   for (let k = -13; k <= 3; k++) {
-    const date = day(friday + 28 * k).toISOString().slice(0, 10), id = `t${k + 13}`;
-    s.events.push({ id, title: "Kegelabend", kind: "kegeln", starts_at: `${date}T19:30`, place: "Gasthof zur Linde", note: "", cancelled: 0 });
-    members.forEach((m, i) => {
-      if (m.joined > date) return;
-      if (k > 0) { if (k === 1 && i !== 0 && rnd() < 0.7) s.rsvps.push({ event_id: id, member_id: m.id, status: rnd() < 0.8 ? "ja" : "nein" }); return; }
-      const here = rnd() < 0.72 + 0.03 * (i % 8);
-      s.rsvps.push({ event_id: id, member_id: m.id, status: here ? "ja" : "nein" });
-      let owed = 1000;
-      add({ kind: "beitrag", label: "Monatsbeitrag", cents: 1000, date, member_id: m.id });
-      penalties.forEach((p, j) => {
-        const qty = here ? Math.round(rnd() * 2 * weights[j]! * luck[i]!) : j === 5 && rnd() < 0.3 ? 1 : 0;
-        if (qty) { add({ kind: "strafe", label: p.name, qty, cents: qty * p.cents, date, member_id: m.id, event_id: id, penalty_id: p.id }); owed += qty * p.cents; }
-      });
-      if (k < 0 && (k < -2 || rnd() < 0.6)) add({ kind: "zahlung", label: "Zahlung", cents: owed, date, member_id: m.id });
+    const date = at(saturday + 28 * k), id = `t${k + 13}`;
+    const event = { id, title: "Kegelabend", kind: "kegeln" as const, starts_at: `${date}T16:00`, place: "", note: "", cancelled: 0 };
+    s.events.push(event);
+    if (k > 0) {
+      if (k === 1) for (const m of members) if (m.id !== owner && rnd() < 0.7) s.rsvps.push({ event_id: id, member_id: m.id, status: rnd() < 0.8 ? "ja" : "nein" });
+      continue;
+    }
+    const here = members.filter(() => rnd() < 0.82).map((m) => m.id);
+    for (const m of members) s.rsvps.push({ event_id: id, member_id: m.id, status: here.includes(m.id) ? "ja" : "nein" });
+    here.forEach((m) => {
+      const count = Object.fromEntries(penalties.filter((p) => p.scope === "einer").map((p) => [p.id, pick(rate(p) * luck[members.findIndex((x) => x.id === m)]!)]));
+      book(fineEntries({ who: [m], present: here, penalties, count, royal: false, eventId: id, date, batch: "" }));
     });
-    if (k <= 0) add({ kind: "ausgabe", label: "Bahnmiete", cents: 6000, date });
-    if (k === -5) add({ kind: "ausgabe", label: "Anzahlung Kegeltour", cents: 60000, date });
+    for (const p of penalties) if (p.scope !== "einer" && rnd() < 0.35)
+      book(fineEntries({ who: [here[Math.floor(rnd() * here.length)]!], present: here, penalties, count: { [p.id]: 1 }, royal: false, eventId: id, date, batch: `w${k}${p.id}` }));
+    add({ kind: "ausgabe", label: "Bahnmiete", cents: 6000, date });
+    // Der letzte Abend bleibt offen, damit sich das Abrechnen ausprobieren lässt.
+    if (k === 0) continue;
+    const absent = Object.fromEntries(members.filter((m) => !here.includes(m.id)).map((m) => [m.id, "entschuldigt" as const]));
+    book(settle({ fines: s.entries, present: here, absent, dues: club.dues_cents, event, batch: "" }).entries);
+    for (const m of members) if (k < -1 || rnd() < 0.55) {
+      const cents = s.entries.reduce((x, e) => (e.member_id === m.id ? x + (e.kind === "zahlung" ? -e.cents : e.cents) : x), 0);
+      if (cents > 0) add({ kind: "zahlung", label: "Zahlung", cents, date: at(saturday + 28 * k + 7), member_id: m.id });
+    }
+    if (k === -6) add({ kind: "ausgabe", label: "Kegeltour", cents: 210000, date: at(saturday + 28 * k + 14) });
   }
-  s.events.push({ id: "tour", title: "Kegeltour", kind: "tour", starts_at: `${day(friday + 70).toISOString().slice(0, 10)}T08:15`, place: "Treffpunkt Bahnhof", note: "Zwei Nächte. Die Anzahlung ist schon aus der Kasse bezahlt.", cancelled: 0 });
-  s.entries.reverse();
+  s.entries.reverse().sort((a, b) => b.date.localeCompare(a.date));
   return s;
 }
 
 const s = build();
 const voided = new Map<string, Entry>();
-function put<T extends { id: string }>(list: T[], item: T) {
+let key = "";
+function put<T extends { id: string }>(list: T[], item: Partial<T> & { id: string }) {
   const i = list.findIndex((x) => x.id === item.id);
-  if (i < 0) list.push(item); else list[i] = item;
+  if (i < 0) list.push(item as T); else list[i] = { ...list[i]!, ...item };
 }
 
 export const call: Call = async (method, path, body: any) => {
   const [what, id = "", action] = path.split("/");
-  if (what === "demo") s.me = body.me;
+  if (what === "demo") s.me = body.writer ? owner : viewer;
   else if (method === "POST" && what === "entries") s.entries.unshift(...body.entries.map((e: Entry) => ({ ...e, created_by: s.me })));
   else if (what === "entries") {
     const e = s.entries.find((x) => x.id === id);
     if (body.voided && e) { voided.set(id, e); s.entries = s.entries.filter((x) => x !== e); }
     else if (voided.has(id)) { s.entries.push(voided.get(id)!); voided.delete(id); }
-    s.entries.sort((a, b) => b.date.localeCompare(a.date));
   } else if (what === "rsvps") {
     s.rsvps = [...s.rsvps.filter((r) => r.event_id !== id || r.member_id !== body.member_id), { event_id: id, ...body }];
   } else if (action === "code") return { code: "DEMO-CODE-2345" };
-  else if (what === "members" || what === "penalties" || what === "events") put(s[what] as { id: string }[], { id, ...body });
-  else if (what === "club") s.club = body;
+  else if (what === "devsalt") return { salt: "entwurf" };
+  else if (what === "devset") { key = body.key; s.dev = "offen"; }
+  else if (what === "devopen") { if (body.key !== key) throw new Error("Das Passwort stimmt nicht."); s.dev = "offen"; }
+  else if (what === "devclose") s.dev = "zu";
+  else if (what === "roles") put(s.members, { id, ...body });
+  else if (what === "import") throw new Error("Der Import geht erst in der echten App.");
+  else if (method === "DELETE") { s.statuses = s.statuses.filter((x) => x.id !== id); s.members = s.members.map((m) => (m.status_id === id ? { ...m, status_id: null } : m)); }
+  else if (what === "members") put(s.members, { role: s.members.find((m) => m.id === id)?.role ?? "mitglied", status_id: s.members.find((m) => m.id === id)?.status_id ?? null, id, ...body });
+  else if (what === "penalties" || what === "events" || what === "statuses") put(s[what] as { id: string }[], { id, ...body });
+  else if (what === "club") s.club = { ...s.club, ...body };
+  s.entries.sort((a, b) => b.date.localeCompare(a.date));
   s.events.sort((a, b) => a.starts_at.localeCompare(b.starts_at));
-  return structuredClone(s);
+  return { ...structuredClone(s), dev: s.me === owner ? s.dev : null };
 };

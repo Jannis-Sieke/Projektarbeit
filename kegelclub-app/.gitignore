@@ -5,3 +5,5 @@ dist-demo/
 .dev.vars
 *.sql.bak
 sicherung*.sql
+# Echte Clubdaten, niemals ins öffentliche Repository
+*.local.json

@@ -3,9 +3,12 @@ export type EntryKind = "strafe" | "beitrag" | "zahlung" | "einnahme" | "ausgabe
 export type EventKind = "kegeln" | "tour" | "sonstiges";
 export type RsvpStatus = "ja" | "nein" | "offen";
 
-export interface Club { name: string; dues_cents: number }
-export interface Member { id: string; name: string; role: Role; active: number; joined: string }
-export interface Penalty { id: string; name: string; cents: number; active: number }
+export type Scope = "einer" | "andere" | "alle";
+
+export interface Club { name: string; dues_cents: number; owner_id: string; info: string }
+export interface Status { id: string; name: string; color: number }
+export interface Member { id: string; name: string; role: Role; active: number; joined: string; status_id: string | null }
+export interface Penalty { id: string; name: string; cents: number; active: number; scope: Scope }
 export interface ClubEvent {
   id: string; title: string; kind: EventKind; starts_at: string;
   place: string; note: string; cancelled: number;
@@ -14,9 +17,12 @@ export interface Rsvp { event_id: string; member_id: string; status: RsvpStatus 
 export interface Entry {
   id: string; kind: EntryKind; member_id: string | null; event_id: string | null;
   penalty_id: string | null; label: string; qty: number; cents: number; date: string;
-  created_by: string;
+  created_by: string; cause_id: string | null; group_id: string | null;
 }
 export interface State {
+  /** Zustand des Entwicklerbereichs, nur für den Besitzer gesetzt. */
+  dev: "neu" | "zu" | "offen" | null;
+  statuses: Status[];
   me: string; club: Club; members: Member[]; penalties: Penalty[];
   events: ClubEvent[]; rsvps: Rsvp[]; entries: Entry[];
 }
