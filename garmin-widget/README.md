@@ -16,16 +16,17 @@ Trainingsminuten und aktive Zeit des heutigen Tages aus der Garmin Connect Perso
 Den Schlüssel nie in die Datei schreiben. Er liegt im iOS-Schlüsselbund und lässt sich
 über das Menü des Skripts ändern oder löschen.
 
-## Design
+## Einstellungen
 
 Ganz oben im Skript bei `DESIGN` entweder `"schwarz"` oder `"blau"` eintragen.
+Bei `KALORIEN` steht `"aktiv"` für Aktivkalorien, `"gesamt"` schließt den Grundumsatz ein.
 
 ## Bedeutung der Werte
 
 | Anzeige | Garmin-Feld |
 |---|---|
 | Schritte | `totalSteps`, Ring und Balken gegen `dailyStepGoal` |
-| Kalorien | `totalKilocalories` (Grundumsatz plus Aktivität) |
+| Aktivkalorien | `activeKilocalories` (ohne Grundumsatz), umstellbar auf `totalKilocalories` |
 | Training | `moderateIntensityMinutes` + 2 x `vigorousIntensityMinutes` |
 | Aktive Zeit | `activeSeconds` + `highlyActiveSeconds`, als Stunden:Minuten |
 | Stand | `wellnessEndTimeLocal`, letzte an Garmin übertragene Daten |

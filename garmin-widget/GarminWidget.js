@@ -7,6 +7,9 @@
 // Design des Widgets: "schwarz" oder "blau"
 const DESIGN = "schwarz";
 
+// Kalorien: "aktiv" (ohne Grundumsatz) oder "gesamt"
+const KALORIEN = "aktiv";
+
 const API = "https://personal.connectapi.garmin.com";
 const TOKEN_PATH = "/personalapitoken-service/personal-api/personal-api-key/token";
 const SUMMARY_PATH = "/usersummary-service/usersummary/daily";
@@ -145,6 +148,7 @@ async function fetchSummaryV2(date) {
     totalSteps: steps.value,
     dailyStepGoal: steps.goal,
     totalKilocalories: (day.calories || {}).burnedTotal,
+    activeKilocalories: (day.calories || {}).burnedActive,
     moderateIntensityMinutes: intensity.moderate,
     vigorousIntensityMinutes: intensity.vigorous,
     wellnessEndTimeLocal: (day.wellnessChronology || {}).endTimestampLocal,
@@ -175,6 +179,7 @@ function toMetrics(raw, date) {
     steps: sum(raw.totalSteps),
     stepGoal: raw.dailyStepGoal > 0 ? raw.dailyStepGoal : DEFAULT_STEP_GOAL,
     calories: sum(raw.totalKilocalories),
+    activeCalories: sum(raw.activeKilocalories),
     // Garmin zählt intensive Minuten doppelt
     minutes: sum(moderate, typeof vigorous === "number" ? vigorous * 2 : null),
     activeSeconds: sum(raw.activeSeconds, raw.highlyActiveSeconds),
@@ -280,8 +285,10 @@ function addRing(parent, m, size) {
 }
 
 function rowsFor(m) {
+  const total = KALORIEN === "gesamt";
+  const calories = (total ? m.calories : m.activeCalories) ?? null;
   return [
-    { icon: "flame.fill", color: COLOR.calories, label: "Kalorien", value: formatNumber(m.calories), unit: "kcal" },
+    { icon: "flame.fill", color: COLOR.calories, label: total ? "Kalorien" : "Aktivkalorien", value: formatNumber(calories), unit: "kcal" },
     { icon: "heart.fill", color: COLOR.minutes, label: "Training", value: formatNumber(m.minutes), unit: "Min" },
     { icon: "clock.fill", color: COLOR.active, label: "Aktive Zeit", value: formatDuration(m.activeSeconds), unit: "Std" },
   ];
