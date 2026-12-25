@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type CSSProperties } from "react";
 import type { Bar } from "../shared/logic.ts";
 import type { Member } from "../shared/types.ts";
-import { useClub } from "./ui.tsx";
+import { Logo, useClub } from "./ui.tsx";
 
 const calm = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
 
@@ -49,12 +49,49 @@ export function Count({ id, value, format }: { id: string; value: number; format
 const shape = "M10 1c2.600 0 4 2 4 4.500 0 2.500-1.400 4-1.400 6.500 0 4.500 4.400 8 4.400 16 0 6-1.800 11-3 14.500H6C4.800 39 3 34 3 28c0-8 4.400-11.500 4.400-16C7.400 9.500 6 8 6 5.500 6 3 7.400 1 10 1Z";
 const Pin = () => <svg viewBox="0 0 20 44" aria-hidden="true"><path d={shape} /><path className="ring" d="M7.300 10.500h5.400M7.200 13.500h5.600" /></svg>;
 
-/** Ein Kegel je Mitglied: Wer zusagt, lässt einen aufleuchten. */
-export function PinRow({ yes, total }: { yes: number; total: number }) {
+const ease = "cubic-bezier(.3, .7, .4, 1)";
+const wobble: Keyframe[] = [{ rotate: "0deg" }, { rotate: "-16deg" }, { rotate: "12deg" }, { rotate: "-7deg" }, { rotate: "3deg" }, { rotate: "0deg" }];
+const hop: Keyframe[] = [{ translate: "0 0" }, { translate: "0 -14px", easing: "ease-in" }, { translate: "0 0" }, { translate: "0 -4px" }, { translate: "0 0" }];
+const move = (el: Element | null | undefined, frames: Keyframe[], duration: number, delay = 0) => { if (el && !calm()) el.animate(frames, { duration, delay, easing: ease }); };
+
+/** Ein Kegel je Mitglied, bei einer Zusage leuchtet er. Antippen sagt, wer es ist. */
+export function PinRow({ people }: { people: { id: string; up: boolean; text: string }[] }) {
+  const row = useRef<HTMLDivElement>(null);
+  const [sel, setSel] = useState("");
+  const yes = people.filter((p) => p.up).length, before = useRef(yes);
+  useEffect(() => {
+    // Eine neue Zusage lässt die ganze Reihe einmal hüpfen.
+    if (yes > before.current) row.current!.querySelectorAll("svg").forEach((el, i) => move(el, hop, 520, i * 32));
+    before.current = yes;
+  }, [yes]);
   return (
-    <div className="pins" role="img" aria-label={`${yes} von ${total} haben zugesagt`}>
-      {Array.from({ length: total }, (_, i) => <span key={i} className={i < yes ? "up" : ""} style={{ "--i": i } as CSSProperties}><Pin /></span>)}
+    <div className="pin-box">
+      <div className="pins" ref={row} role="group" aria-label={`${yes} von ${people.length} haben zugesagt`}>
+        {/* Nach Platz statt nach Person, damit nur der neue Kegel aufsteht. */}
+        {people.map((p, i) => (
+          <button type="button" key={i} aria-label={p.text} className={p.up ? "up" : ""} aria-pressed={sel === p.id} style={{ "--i": i } as CSSProperties}
+            onClick={(e) => { setSel(p.id); move(e.currentTarget.firstElementChild, wobble, 650); }}><Pin /></button>
+        ))}
+      </div>
+      <p className="pin-name" role="status">{people.find((p) => p.id === sel)?.text ?? "Tippe auf einen Kegel, um zu sehen, wer es ist."}</p>
     </div>
+  );
+}
+
+/** Aufsteigende Bierbläschen. Die Verteilung ist fest, wirkt aber zufällig. */
+export const Bubbles = ({ n, once }: { n: number; once?: boolean }) => (
+  <span className={once ? "bubbles once" : "bubbles"} aria-hidden="true">{Array.from({ length: n }, (_, i) => (
+    <i key={i} style={{ "--x": `${(i * 61.8 + 7) % 100}%`, "--size": `${4 + ((i * 5) % 7)}px`, "--slow": `${9 + ((i * 4) % 7)}s`, "--late": `${-((i * 3.7) % 13)}s`, "--i": i } as CSSProperties} />
+  ))}</span>
+);
+
+/** Antippen lässt den Bock kurz nicken und das Bier sprudeln. */
+export function LiveLogo() {
+  const [n, setN] = useState(0);
+  return (
+    <span className="live-logo" onClick={(e) => { setN(n + 1); move(e.currentTarget.firstElementChild, [{ rotate: "0deg", scale: "1" }, { rotate: "-7deg", scale: "1.05" }, { rotate: "6deg", scale: "1.05" }, { rotate: "-3deg", scale: "1.02" }, { rotate: "0deg", scale: "1" }], 600); }}>
+      <Logo />{n > 0 && <Bubbles key={n} n={14} once />}
+    </span>
   );
 }
 

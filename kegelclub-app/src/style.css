@@ -260,7 +260,7 @@ main[data-tab="kasse"] { --accent: #86c08a } main[data-tab="termine"] { --accent
 .hero .when { display: grid; gap: 2px } .hero .when strong { font-size: clamp(32px, 10vw, 44px); line-height: 1.05; font-weight: 650; letter-spacing: -.03em } .hero .when span { color: #c3d3c3; font-size: 15px }
 .hero .seg { background: #10251a } .hero .seg button { color: #c3d3c3 } .hero .seg button[aria-pressed="true"] { background: var(--cream); color: #15130c }
 .pins { display: flex; align-items: end; justify-content: space-between; max-width: 460px; padding: 4px 2px 0; border-bottom: 2px solid #ffffff2b }
-.pins span { flex: 0 1 24px } .pins svg, .throw svg { display: block; width: 100% }
+.pins > button { flex: 0 1 26px; min-height: 0; padding: 0 1px; border: 0; background: none !important } .pins svg, .throw svg { display: block; width: 100% }
 .pins path, .throw path { fill: #ffffff24; transition: fill .3s } .ring { fill: none !important; stroke: none; stroke-width: 1.8 }
 .pins .up path, .throw path { fill: var(--cream) } .pins .up .ring, .throw .ring { stroke: #b0402f }
 
@@ -279,7 +279,7 @@ main[data-tab="kasse"] { --accent: #86c08a } main[data-tab="termine"] { --accent
 .ball { position: absolute; bottom: 0; left: 0; width: 20px; height: 20px; border-radius: 50%; background: radial-gradient(circle at 34% 32%, #0a0a0a 0 2px, #0000 2.500px), radial-gradient(circle at 56% 26%, #0a0a0a 0 2px, #0000 2.500px), #b0402f; opacity: 0 }
 
 @media (prefers-reduced-motion: no-preference) {
-  @keyframes rise { from { opacity: 0; translate: 0 10px } }
+  @keyframes rise { from { opacity: 0; translate: var(--dx, 0) var(--dy, 10px) } }
   @keyframes grow-x { from { scale: 0 1 } }
   @keyframes grow-y { from { scale: 1 0 } }
   @keyframes reveal { from { clip-path: inset(-10px 100% -10px 0) } }
@@ -316,3 +316,27 @@ input[type="range"] { padding: 0; min-height: 32px; border: 0; background: none;
 
 /* Bei offenem Fenster stehen Meldungen oben, damit sie keinen Knopf verdecken. */
 body:has(dialog[open]) .toasts { inset: calc(12px + env(safe-area-inset-top)) 12px auto }
+
+/* Lebendige Details: Kegel, Bläschen, Logo, Reiter, Häkchen */
+.pin-box { display: grid; gap: 8px } .pins svg { transform-origin: 50% 100% } .pin-name { min-height: 1.5em; font-size: 14px; color: #c3d3c3 }
+.pins > button[aria-pressed="true"]:not(.up) path:not(.ring) { fill: #ffffff52 }
+.hero { position: relative; overflow: hidden } .hero > :not(.bubbles) { position: relative }
+.bubbles { position: absolute; inset: 0; pointer-events: none; display: none }
+.bubbles i { position: absolute; left: var(--x); bottom: -12px; width: var(--size); height: var(--size); border: 1px solid #ead9ae; border-radius: 50%; background: #ead9ae33; opacity: 0 }
+.live-logo { position: relative; flex: none; cursor: pointer; -webkit-tap-highlight-color: transparent }
+.toast .tick { flex: none; width: 24px; fill: none; stroke: #8fc793; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round } .toast .tick circle { stroke-opacity: .35 } .toast .tick + span { flex: 1 }
+.mark { position: absolute; top: -1px; left: 0; width: 20%; height: 2px; translate: calc(var(--at) * 100%) 0; pointer-events: none } .mark::before { content: ""; display: block; width: 34px; height: 100%; margin: auto; border-radius: 0 0 2px 2px; background: var(--link) }
+@media (min-width: 900px) { .mark { display: none } }
+main { overflow-x: clip } main[data-dir="in"] { --dx: 28px; --dy: 0 } main[data-dir="out"] { --dx: -28px; --dy: 0 }
+@media (prefers-reduced-motion: no-preference) {
+  @keyframes fizz { 0% { opacity: 0; transform: translate(0, 0) } 12% { opacity: .5 } 50% { transform: translate(7px, -150px) } 80% { opacity: .3 } 100% { opacity: 0; transform: translate(-5px, -310px) } }
+  @keyframes burst { 0% { opacity: 0; transform: translateY(0) scale(.5) } 25% { opacity: .9 } 70% { opacity: .9 } 100% { opacity: 0; transform: translateY(-82px) scale(1.2) } }
+  @keyframes draw { from { stroke-dasharray: 1; stroke-dashoffset: 1 } to { stroke-dasharray: 1; stroke-dashoffset: 0 } }
+  @keyframes nudge { 40% { translate: 0 -3px; scale: 1.1 } }
+  .bubbles { display: block }
+  .bubbles i { animation: fizz var(--slow) var(--late) linear infinite }
+  .bubbles.once { inset: 0 -6px } .bubbles.once i { bottom: 52%; scale: 1.5; background: #f6ead0; border-color: #b98a3c; animation: burst .9s calc(var(--i) * 28ms) ease-out backwards }
+  .tiles .ico path { animation: draw .7s .15s ease-out backwards } .toast .tick path { animation: draw .35s .15s ease-out backwards }
+  main .back, main .back + .top { animation: rise .28s cubic-bezier(.2, .8, .3, 1) backwards }
+  nav a[aria-current] svg { animation: nudge .35s ease-out } .mark { transition: translate .32s cubic-bezier(.3, .8, .3, 1) }
+}

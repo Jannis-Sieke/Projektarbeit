@@ -3,7 +3,7 @@ import { canWrite } from "../shared/logic.ts";
 import type { State } from "../shared/types.ts";
 import { ApiError, call, getState, isDemo } from "./api.ts";
 import { Sheets } from "./sheets.tsx";
-import { Initials } from "./live.tsx";
+import { Initials, LiveLogo } from "./live.tsx";
 import { ClubCtx, Field, Form, Logo, type Ctx, type Sheet } from "./ui.tsx";
 import { ClubView, Events, Home, Money, Stats } from "./views.tsx";
 
@@ -82,7 +82,13 @@ export function App() {
   const [sheet, setSheet] = useState<Sheet | null>(null);
   const [toast, setToast] = useState<{ text: string; bad?: boolean; undo?: [string, string, unknown] } | null>(null);
   const readTab = () => { const [tab, sub = ""] = location.hash.slice(1).split("/"); return tabs.some((t) => t[0] === tab) ? { tab, sub } : { tab: "start", sub: "" }; };
-  const [{ tab, sub }, setTab] = useState(readTab);
+  const [{ tab, sub, dir }, setTab] = useState(() => ({ ...readTab(), dir: "" }));
+  // Tiefer oder nach rechts kommt die Seite von rechts herein, zurück von links.
+  const go = (old: { tab: string; sub: string }) => {
+    const now = readTab(), at = (t: string) => tabs.findIndex((x) => x[0] === t);
+    const way = now.tab === old.tab ? Number(!!now.sub) - Number(!!old.sub) : at(now.tab) - at(old.tab);
+    return { ...now, dir: way > 0 ? "in" : way < 0 ? "out" : "" };
+  };
 
   const load = useCallback(async () => {
     try { setS(await getState()); setAuth(null); setFailed(""); }
@@ -95,7 +101,7 @@ export function App() {
     // Der Code soll nicht im Verlauf oder in weitergeleiteten Links stehen bleiben.
     if (invited.current && !isDemo) history.replaceState(null, "", location.pathname);
     load();
-    const onHash = () => { setTab(readTab()); scrollTo(0, 0); };
+    const onHash = () => { setTab(go); scrollTo(0, 0); };
     const onShow = () => { if (document.visibilityState === "visible") load(); };
     addEventListener("hashchange", onHash);
     document.addEventListener("visibilitychange", onShow);
@@ -127,6 +133,7 @@ export function App() {
   const ctx: Ctx = { s, me, writer: canWrite(me.role), admin: me.role === "admin", open: setSheet, save, reload: load };
   const message = toast && (
     <div className={toast.bad ? "toast bad" : "toast"} role={toast.bad ? "alert" : "status"}>
+      {!toast.bad && <svg className="tick" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10" /><path d="M7.5 12.500l3 3 6-6.500" pathLength={1} /></svg>}
       <span>{toast.text}</span>
       {toast.undo && <button type="button" onClick={() => { const [m, p, b] = toast.undo!; setToast(null); save(m, p, b); }}>Rückgängig</button>}
     </div>
@@ -135,10 +142,10 @@ export function App() {
     <ClubCtx.Provider value={ctx}>
       {isDemo && <div className="demo"><span>Beträge und Termine erfunden</span>
         <button type="button" onClick={async () => { await call("POST", "leave", {}); location.hash = "start"; load(); }}>Anderes Profil</button></div>}
-      <nav aria-label="Bereiche"><div className="brand"><Logo /></div>{tabs.map(([id, name, d]) => (
+      <nav aria-label="Bereiche"><div className="brand"><LiveLogo /></div>{tabs.map(([id, name, d]) => (
         <a key={id} href={`#${id}`} aria-current={tab === id ? "page" : undefined}><svg viewBox="0 0 24 24" aria-hidden="true"><path d={d} /></svg>{name}</a>
-      ))}</nav>
-      <main key={`${tab}/${sub}`} data-tab={tab}>
+      ))}<i className="mark" aria-hidden="true" style={{ "--at": tabs.findIndex((t) => t[0] === tab) } as React.CSSProperties} /></nav>
+      <main key={`${tab}/${sub}`} data-tab={tab} data-dir={dir}>
         {failed && <p className="warn stale" role="alert">{failed}</p>}
         {tab === "start" && <Home sub={sub} />}
         {tab === "kasse" && <Money sub={sub} />}

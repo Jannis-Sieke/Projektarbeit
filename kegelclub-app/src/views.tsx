@@ -2,10 +2,10 @@ import { useState, type ReactNode } from "react";
 import { birthdays, needsSettle, tracked, attendance, balances, byMonth, byPenalty, cash, cashHistory, euro, pastEvenings, penaltiesIn, priciest, ranking, specials, today, years } from "../shared/logic.ts";
 import type { ClubEvent, Entry, EntryKind, RsvpStatus } from "../shared/types.ts";
 import { call, isDemo } from "./api.ts";
-import { Avatar, Count, Faces, MiniColumns, MiniLine, PinRow, Podium } from "./live.tsx";
+import { Avatar, Count, Faces, MiniColumns, MiniLine, Bubbles, LiveLogo, PinRow, Podium } from "./live.tsx";
 import { EntryList } from "./sheets.tsx";
 import { Columns, Heat, Line } from "./charts.tsx";
-import { Badges, Bars, Choice, EditButton, Icon, Logo, Top, dayLong, dayMonth, dayParts, dayShort, useClub } from "./ui.tsx";
+import { Badges, Bars, Choice, EditButton, Icon, Top, dayLong, dayMonth, dayParts, dayShort, useClub } from "./ui.tsx";
 
 const icons = {
   list: "M9 6h11M9 12h11M9 18h11M4 6h.01M4 12h.01M4 18h.01", wallet: "M4 7h16v12H4ZM4 7l11-3v3M16 13h.01", line: "M4 4v16h16M7 15l4-5 3 3 5-7",
@@ -67,6 +67,10 @@ export function Home({ sub }: { sub: string }) {
   const year = today().slice(0, 4);
   const top = ranking(s.members, penaltiesIn(s.entries, year), "").filter((b) => b.value).slice(0, 5);
   const yes = next ? s.rsvps.filter((r) => r.event_id === next.id && r.status === "ja").length : 0;
+  const order = ["ja", "offen", "nein", undefined];
+  const people = !next ? [] : s.members.map((m) => ({ m, st: s.rsvps.find((r) => r.event_id === next.id && r.member_id === m.id)?.status }))
+    .filter(({ m, st }) => m.active || st === "ja").sort((a, b) => order.indexOf(a.st) - order.indexOf(b.st))
+    .map(({ m, st }) => ({ id: m.id, up: st === "ja", text: `${m.name} ${st === "ja" ? "ist dabei" : st === "nein" ? "hat abgesagt" : st === "offen" ? "ist noch unsicher" : "hat noch nicht geantwortet"}` }));
   const last = pastEvenings(s.events, "").at(-1);
   const party = birthdays(s.members, today()).filter((b) => daysTo(b.date) <= 14);
   const parts: Part[] = [
@@ -84,7 +88,7 @@ export function Home({ sub }: { sub: string }) {
       { name: "Teilnahme", icon: "check", note: "Wer ist oft dabei?", href: "statistik/teilnahme" },
     ]}>
       <header className="top home">
-        <Logo />
+        <LiveLogo />
         <div><h1>{s.club.name}</h1><p className="ident"><span>{part()}, {me.name}</span><Badges of={me} /></p></div>
         {writer && <button type="button" className="primary" onClick={() => open({ type: "fine" })}>Strafen eintragen</button>}
       </header>
@@ -107,10 +111,11 @@ export function Home({ sub }: { sub: string }) {
           </section>
         )}
         <section className={next ? "hero" : ""}>
+          {next && <Bubbles n={11} />}
           <h2>{next ? next.title : "Nächster Termin"}</h2>
           {next ? <>
             <p className="when"><strong>{inDays(next.starts_at)}</strong><span>{dayLong(next.starts_at)}, {next.starts_at.slice(11)} Uhr{next.place && `, ${next.place}`}</span></p>
-            <PinRow yes={yes} total={Math.max(yes, s.members.filter((m) => m.active).length)} />
+            <PinRow people={people} />
             <Answer ev={next} />
             <a className="link" href="#termine/kommende">{yes === 1 ? "1 Zusage" : `${yes} Zusagen`} ansehen</a>
           </> : <p className="hint">Es ist noch kein Termin geplant.</p>}

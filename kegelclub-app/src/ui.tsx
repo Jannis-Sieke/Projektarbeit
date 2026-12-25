@@ -71,7 +71,7 @@ export function Field({ label, hint, children }: { label: string; hint?: string;
   return <label className="field"><span>{label}</span>{children}{hint && <small>{hint}</small>}</label>;
 }
 
-export const Icon = ({ d }: { d: string }) => <svg className="ico" viewBox="0 0 24 24" aria-hidden="true"><path d={d} /></svg>;
+export const Icon = ({ d }: { d: string }) => <svg className="ico" viewBox="0 0 24 24" aria-hidden="true"><path d={d} pathLength={1} /></svg>;
 /** Stift zum Bearbeiten, spart in Listen das wiederholte Wort. */
 export const EditButton = ({ label, onClick }: { label: string; onClick: () => void }) => (
   <button type="button" className="icon" aria-label={label} title={label} onClick={onClick}><Icon d="M4 20l1-4L16 5l3 3L8 19zM14 7l3 3" /></button>
