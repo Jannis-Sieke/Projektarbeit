@@ -12,6 +12,8 @@ export type Sheet =
   | { type: "penalty"; id?: string }
   | { type: "settle"; eventId: string }
   | { type: "slip"; eventId: string }
+  | { type: "profile"; welcome?: boolean }
+  | { type: "invite" }
   | { type: "dev" }
   | { type: "club" };
 

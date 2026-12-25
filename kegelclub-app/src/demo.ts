@@ -1,8 +1,8 @@
-import type { Call } from "./api.ts";
+import { ApiError, type Call } from "./api.ts";
 import { fineEntries, settle, today, type NewEntry } from "../shared/logic.ts";
 import type { Entry, Member, Penalty, State, Status } from "../shared/types.ts";
 
-interface ClubFile { events?: { starts_at: string }[]; name: string; info: string; dues_cents: number; statuses: Status[]; penalties: Penalty[]; members: (Member & { owner?: boolean })[] }
+interface ClubFile { events?: { starts_at: string }[]; name: string; info: string; dues_cents: number; statuses: Status[]; penalties: Penalty[]; members: (Omit<Member, "photo" | "claimed"> & { owner?: boolean })[] }
 
 // Ohne lokale Clubdatei zeigt der Entwurf erfundene Personen.
 const sample: ClubFile = {
@@ -20,12 +20,12 @@ const club = Object.values(files)[0] ?? sample;
 let seed = 11;
 const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
 const owner = club.members.find((m) => m.owner)!.id;
-const viewer = club.members.find((m) => m.role === "mitglied")!.id;
 
 function build(): State {
-  const members = club.members.map(({ owner: _, ...m }) => ({ ...m, birthday: m.birthday ?? "", email: "", active: 1 })).sort((a, b) => a.name.localeCompare(b.name, "de"));
+  const members = club.members.map(({ owner: owner_, ...m }) => ({ ...m, birthday: m.birthday ?? "", email: "", photo: "", claimed: Number(!!owner_), active: 1 })).sort((a, b) => a.name.localeCompare(b.name, "de"));
   const penalties = club.penalties.map((p) => ({ ...p, active: 1 }));
-  const s: State = { me: owner, dev: "neu", club: { name: club.name, dues_cents: club.dues_cents, owner_id: owner, info: club.info }, statuses: club.statuses, members, penalties, events: [], rsvps: [], entries: [] };
+  const s: State = { me: "", dev: "neu", club: { name: club.name, dues_cents: club.dues_cents, owner_id: owner, info: club.info, join: 0 }, statuses: club.statuses, members, penalties, events: [], rsvps: [], entries: [], scores: [] };
+  s.scores = members.slice(0, 6).map((m, i) => ({ member_id: m.id, best: 58 - i * 5 }));
   let n = 0;
   const luck = members.map(() => 0.5 + rnd() * 1.3);
   const book = (list: NewEntry[]) => s.entries.push(...list.map((e) => ({ ...e, id: `e${n++}`, created_by: owner })));
@@ -83,7 +83,15 @@ function put<T extends { id: string }>(list: T[], item: Partial<T> & { id: strin
 
 export const call: Call = async (method, path, body: any) => {
   const [what, id = "", action] = path.split("/");
-  if (what === "demo") s.me = body.writer ? owner : viewer;
+  if (what === "leave") { s.me = ""; return {}; }
+  if (what === "login") return { choose: s.members.filter((m) => m.active).map(({ id, name }) => ({ id, name })) };
+  if (what === "join") { const m = s.members.find((x) => x.id === body.member_id)!; s.me = m.id; m.claimed = 1; return {}; }
+  if (!s.me) throw new ApiError(401, "Bitte anmelden.");
+  if (what === "photo" && body) put(s.members, { id, photo: body.data });
+  else if (what === "profile") put(s.members, { id: s.me, ...body });
+  else if (what === "score") s.scores = [...s.scores.filter((x) => x.member_id !== s.me), { member_id: s.me, best: body.points }];
+  else if (what === "joincode") { s.club.join = body.off ? 0 : 1; return { code: body.off ? "" : "DEMO-CLUB-2345" }; }
+  else if (action === "release") put(s.members, { id, claimed: 0 });
   else if (method === "POST" && what === "entries") s.entries.unshift(...body.entries.map((e: Entry) => ({ ...e, created_by: s.me })));
   else if (what === "entries") {
     const e = s.entries.find((x) => x.id === id);

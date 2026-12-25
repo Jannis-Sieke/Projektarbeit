@@ -29,9 +29,10 @@ Du brauchst ein Cloudflare-Konto. Für einen Club sollte der kostenlose Tarif re
 2. `npx wrangler d1 create kegelclub` und die ausgegebene `database_id` in `wrangler.jsonc` eintragen
 3. `npm run deploy`
 4. `npx wrangler secret put SETUP_KEY` und einen langen, zufälligen Schlüssel eingeben
-5. Die angezeigte Adresse öffnen, Club mit dem Schlüssel anlegen, Mitglieder unter „Club“ einladen
+5. Die angezeigte Adresse öffnen, Club mit dem Schlüssel anlegen, dich als Besitzer anmelden
 6. Unter „Club“ den Entwicklerbereich öffnen, Passwort festlegen und unter „System“ die Clubdaten importieren
 7. `npx wrangler secret delete SETUP_KEY`, denn der Schlüssel wird danach nicht mehr gebraucht
+8. Unter „Club“ und „Mitglieder einladen“ den Club-Link erstellen und in die Gruppe schicken
 
 Erstelle gleich einen Zugangscode für dich selbst und bewahre ihn sicher auf. Andere Admins können deinen
 Zugang aus Sicherheitsgründen nicht zurücksetzen.
@@ -63,7 +64,9 @@ Jeder Teil der Datei ist einzeln importierbar, zum Beispiel nur `events` und `en
 `slip` legt Zeile (Strafe) und Spalte (Mitglied) in der Ansicht „Strafenzettel“ fest.
 Der Beitrag gilt je Monat: Beim Abrechnen eines Abends wird er nur gebucht, wenn er noch fehlt.
 
-Es gibt keine Passwörter. Jedes Mitglied bekommt einen persönlichen Code als Link.
+Mitglieder brauchen kein Passwort. Mit dem Club-Link wählt jeder beim ersten Öffnen ein freies Profil, danach ist es belegt.
+Wer mehr als „Ansehen“ darf, steht nicht zur Auswahl und bekommt einen persönlichen Code. Weitere Geräte
+verbindet man mit einem eigenen Code unter „Dein Profil“.
 Ein neuer Code sperrt den alten und meldet andere Geräte ab.
 
 ## Wie gerechnet wird

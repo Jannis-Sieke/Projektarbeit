@@ -5,6 +5,7 @@ import { call } from "./api.ts";
 import { Columns } from "./charts.tsx";
 import { DevSheet } from "./dev.tsx";
 import { Avatar, Throw, pinsFor } from "./live.tsx";
+import { InviteSheet, PhotoPicker, ProfileSheet } from "./profile.tsx";
 import { SlipSheet } from "./slip.tsx";
 import { SettleSheet } from "./settle.tsx";
 import { Badges, Bars, Choice, Dialog, Field, Form, MemberPicker, dayParts, dayShort, monthName, useClub, type Sheet } from "./ui.tsx";
@@ -143,7 +144,7 @@ function BookingSheet({ memberId, kind: first = "zahlung", onClose }: { memberId
 }
 
 function MemberSheet({ id, onClose }: { id: string; onClose: () => void }) {
-  const { s, writer, open } = useClub();
+  const { s, me, writer, open } = useClub();
   const m = s.members.find((x) => x.id === id)!;
   const own = s.entries.filter((e) => e.member_id === id);
   const saldo = balances(own).get(id) ?? 0;
@@ -154,6 +155,7 @@ function MemberSheet({ id, onClose }: { id: string; onClose: () => void }) {
   return (
     <Dialog title={m.name} onClose={onClose}>
       <p className="ident"><Avatar id={m.id} big />{m.real_name && <span>{m.real_name}</span>}<Badges of={m} /></p>
+      {id === me.id && <button type="button" className="wide" onClick={() => open({ type: "profile" })}>Profil bearbeiten</button>}
       <p className="figure"><strong className={saldo > 0 ? "due" : ""}>{euro(Math.abs(saldo))}</strong><span>{saldo > 0 ? "Noch offen" : saldo < 0 ? "Guthaben" : "Alles bezahlt"}</span></p>
       {writer && <button type="button" className="primary wide" onClick={() => open({ type: "booking", memberId: id })}>Zahlung buchen</button>}
       {perNight.some(Boolean) && <><h3>Strafen an den letzten Kegelabenden</h3><Columns values={perNight} names={nights.map((e) => { const d = dayParts(e.starts_at); return `${d.day}.\n${d.month}`; })} format={euro} /></>}
@@ -226,7 +228,7 @@ function EditMemberSheet({ id, onClose }: { id?: string; onClose: () => void }) 
   const { s, me, save } = useClub();
   const [key] = useState(() => id ?? crypto.randomUUID());
   const old = s.members.find((m) => m.id === key);
-  const [f, set] = useState(() => old ?? { id: key, name: "", real_name: "", active: 1, joined: today(), slip: 0, birthday: "", email: "" });
+  const [f, set] = useState(() => old ?? { id: key, name: "", real_name: "", active: 1, joined: today(), slip: 0, birthday: "", email: "", claimed: 0, role: "mitglied" });
   const [invite, setInvite] = useState("");
   const [copied, setCopied] = useState(false);
   const [error, setError] = useState("");
@@ -238,6 +240,7 @@ function EditMemberSheet({ id, onClose }: { id?: string; onClose: () => void }) 
   const text = `Hallo ${f.name}, hier ist dein Zugang zur Kegelclub-App: ${location.origin}/#einladung-${invite}\nFalls du nach einem Code gefragt wirst: ${invite}`;
   return (
     <Dialog title={old ? old.name : "Neues Mitglied"} onClose={onClose}>
+      {old && <PhotoPicker id={old.id} />}
       <Form onSubmit={async () => { const isNew = !old; if (await store(f.active, "Mitglied gespeichert")) { if (isNew) await newCode(); else onClose(); } }} label="Speichern" disabled={!f.name.trim() || !f.joined}
         extra={old && old.id !== me.id && <button type="button" onClick={async () => { if (await store(old.active ? 0 : 1, old.active ? `${old.name} ist jetzt ehemalig` : `${old.name} ist wieder aktiv`)) onClose(); }}>{old.active ? "Austragen" : "Wieder aufnehmen"}</button>}>
         <Field label="Clubname"><input id="mem-name" maxLength={40} value={f.name} onChange={(e) => set({ ...f, name: e.target.value })} /></Field>
@@ -259,6 +262,7 @@ function EditMemberSheet({ id, onClose }: { id?: string; onClose: () => void }) 
           <p className="hint">Ein neuer Code ersetzt den alten und meldet {old.name} auf anderen Geräten ab.</p>
           <button type="button" className="wide" onClick={newCode}>Neuen Zugangscode erstellen</button>
         </>}
+        {!!old.claimed && old.role === "mitglied" && old.id !== me.id && <button type="button" className="link" onClick={async () => { if (await save("POST", `members/${key}/release`, {}, `Das Profil ${old.name} ist wieder frei`)) onClose(); }}>Abmelden und Profil wieder zur Auswahl freigeben</button>}
         {error && <p className="warn" role="alert">{error}</p>}
       </>}
     </Dialog>
@@ -313,6 +317,8 @@ export function Sheets({ sheet, onClose }: { sheet: Sheet; onClose: () => void }
     case "event": return <EventSheet id={sheet.id} onClose={onClose} />;
     case "editMember": return <EditMemberSheet id={sheet.id} onClose={onClose} />;
     case "penalty": return <PenaltySheet id={sheet.id} onClose={onClose} />;
+    case "profile": return <ProfileSheet welcome={sheet.welcome} onClose={onClose} />;
+    case "invite": return <InviteSheet onClose={onClose} />;
     case "slip": return <SlipSheet eventId={sheet.eventId} onClose={onClose} />;
     case "settle": return <SettleSheet eventId={sheet.eventId} onClose={onClose} />;
     case "dev": return <DevSheet onClose={onClose} />;

@@ -3,6 +3,7 @@ import { canWrite } from "../shared/logic.ts";
 import type { State } from "../shared/types.ts";
 import { ApiError, call, getState, isDemo } from "./api.ts";
 import { Sheets } from "./sheets.tsx";
+import { Initials } from "./live.tsx";
 import { ClubCtx, Field, Form, Logo, type Ctx, type Sheet } from "./ui.tsx";
 import { ClubView, Events, Home, Money, Stats } from "./views.tsx";
 
@@ -14,13 +15,46 @@ const tabs = [
   ["club", "Club", "M9 11a3 3 0 1 0 0-6 3 3 0 0 0 0 6ZM3 20c0-4 2-6 6-6s6 2 6 6M16 5a3 3 0 0 1 0 6M18 14c2 .7 3 2.700 3 6"],
 ] as const;
 
-function Entrance({ setup, code, onDone }: { setup: boolean; code: string; onDone: () => void }) {
+function Entrance({ setup, code, onDone }: { setup: boolean; code: string; onDone: (first?: boolean) => void }) {
   const [f, set] = useState({ code, key: "", club: "", name: "" });
   const [error, setError] = useState("");
+  const [free, setFree] = useState<{ id: string; name: string }[] | null>(null);
+  const [pick, setPick] = useState("");
   const send = async () => {
-    try { await (setup ? call("POST", "setup", { key: f.key, club: f.club, name: f.name }) : call("POST", "login", { code: f.code })); onDone(); }
-    catch (e) { setError((e as Error).message); }
+    try {
+      const r = await (setup ? call("POST", "setup", { key: f.key, club: f.club, name: f.name }) : call("POST", "login", { code: f.code }));
+      setError("");
+      if (r.choose) setFree(r.choose); else onDone(!setup && r.first);
+    } catch (e) { setError((e as Error).message); }
   };
+  const join = async () => {
+    try { await call("POST", "join", { code: f.code, member_id: pick }); onDone(true); }
+    catch (e) { setPick(""); await send(); setError((e as Error).message); }
+  };
+  // Wer über einen Link kommt, muss den Code nicht noch einmal bestätigen.
+  useEffect(() => { if (code && !setup) send(); }, []);
+  const chosen = free?.find((m) => m.id === pick);
+  const face = (m: { id: string; name: string }, size: string) => <Initials size={size} at={free!.indexOf(m)} text={m.name.slice(0, 2)} />;
+  if (free) return (
+    <main className="entrance">
+      <Logo />
+      <div className="sheet choose">
+        {chosen ? <>
+          {face(chosen, "avatar huge")}
+          <h1>Bist du {chosen.name}?</h1>
+          <p className="hint">Danach ist dieses Profil vergeben. Du bleibst auf diesem Gerät angemeldet.</p>
+          <Form onSubmit={join} label="Ja, das bin ich" extra={<button type="button" onClick={() => setPick("")}>Zurück</button>}>{null}</Form>
+        </> : <>
+          <h1>Wer bist du?</h1>
+          {error && <p className="warn" role="alert">{error}</p>}
+          {free.length ? <div className="who-grid">{free.map((m) => <button type="button" key={m.id} onClick={() => { setError(""); setPick(m.id); }}>{face(m, "avatar big")}<b>{m.name}</b></button>)}</div>
+            : <p>Alle Profile sind schon vergeben. Frag euren Admin nach einem Zugangscode.</p>}
+          <p className="hint">Dein Name fehlt? Dann ist er schon vergeben oder du brauchst einen eigenen Code von eurem Admin.</p>
+          <button type="button" className="link" onClick={() => { setFree(null); set({ ...f, code: "" }); }}>Ich habe einen eigenen Code</button>
+        </>}
+      </div>
+    </main>
+  );
   const input = (k: keyof typeof f, type = "text") => <input id={`in-${k}`} type={type} autoComplete="off" value={f[k]} onChange={(e) => set({ ...f, [k]: e.target.value })} />;
   return (
     <main className="entrance">
@@ -41,7 +75,7 @@ function Entrance({ setup, code, onDone }: { setup: boolean; code: string; onDon
 }
 
 export function App() {
-  const invited = useRef(/^#einladung-([\w-]+)$/.exec(location.hash)?.[1] ?? "");
+  const invited = useRef(isDemo ? "ENTWURF" : /^#einladung-([\w-]+)$/.exec(location.hash)?.[1] ?? "");
   const [s, setS] = useState<State | null>(null);
   const [auth, setAuth] = useState<{ setup: boolean } | null>(null);
   const [failed, setFailed] = useState("");
@@ -59,7 +93,7 @@ export function App() {
   }, []);
   useEffect(() => {
     // Der Code soll nicht im Verlauf oder in weitergeleiteten Links stehen bleiben.
-    if (invited.current) history.replaceState(null, "", location.pathname);
+    if (invited.current && !isDemo) history.replaceState(null, "", location.pathname);
     load();
     const onHash = () => { setTab(readTab()); scrollTo(0, 0); };
     const onShow = () => { if (document.visibilityState === "visible") load(); };
@@ -86,7 +120,7 @@ export function App() {
     }
   };
 
-  if (auth) return <Entrance setup={auth.setup} code={invited.current} onDone={load} />;
+  if (auth) return <Entrance setup={auth.setup} code={invited.current} onDone={async (first) => { await load(); if (first) setSheet({ type: "profile", welcome: true }); }} />;
   if (!s) return <main className="entrance"><Logo /><p role="status">{failed || "Wird geladen"}</p>{failed && <button type="button" onClick={load}>Noch einmal versuchen</button>}</main>;
 
   const me = s.members.find((m) => m.id === s.me)!;
@@ -100,7 +134,7 @@ export function App() {
   return (
     <ClubCtx.Provider value={ctx}>
       {isDemo && <div className="demo"><span>Beträge und Termine erfunden</span>
-        <button type="button" onClick={() => save("POST", "demo", { writer: !ctx.writer })}>{ctx.writer ? "Als Mitglied ansehen" : "Mit allen Rechten ansehen"}</button></div>}
+        <button type="button" onClick={async () => { await call("POST", "leave", {}); location.hash = "start"; load(); }}>Anderes Profil</button></div>}
       <nav aria-label="Bereiche"><div className="brand"><Logo /></div>{tabs.map(([id, name, d]) => (
         <a key={id} href={`#${id}`} aria-current={tab === id ? "page" : undefined}><svg viewBox="0 0 24 24" aria-hidden="true"><path d={d} /></svg>{name}</a>
       ))}</nav>
@@ -110,7 +144,7 @@ export function App() {
         {tab === "kasse" && <Money sub={sub} />}
         {tab === "termine" && <Events sub={sub} />}
         {tab === "statistik" && <Stats sub={sub} />}
-        {tab === "club" && <ClubView sub={sub} reload={load} />}
+        {tab === "club" && <ClubView sub={sub} />}
       </main>
       {sheet && <Sheets key={JSON.stringify(sheet)} sheet={sheet} onClose={() => setSheet(null)} />}
       <Toast>{message}</Toast>

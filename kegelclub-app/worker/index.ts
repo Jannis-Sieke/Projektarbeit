@@ -91,13 +91,14 @@ const addEntries = (db: D1Database, rows: Omit<Entry, "created_by">[], by: strin
      FROM json_each(?1) WHERE true ON CONFLICT (id) DO NOTHING`,
   ).bind(JSON.stringify(rows), by, new Date().toISOString());
 
-async function startSession(req: Request, db: D1Database, memberId: string) {
+async function startSession(req: Request, db: D1Database, memberId: string, first = false) {
   const token = random(40);
   await db.batch([
     db.prepare("DELETE FROM sessions WHERE expires < ?").bind(Date.now()),
     db.prepare("INSERT INTO sessions (token_hash, member_id, expires) VALUES (?, ?, ?)").bind(await sha(token), memberId, Date.now() + SESSION_DAYS * 864e5),
+    db.prepare("UPDATE members SET claimed = 1 WHERE id = ?").bind(memberId),
   ]);
-  return json({ ok: true }, 200, { "set-cookie": cookie(req, token, SESSION_DAYS) });
+  return json({ ok: true, first }, 200, { "set-cookie": cookie(req, token, SESSION_DAYS) });
 }
 
 async function handle(req: Request, env: Env): Promise<Response> {
@@ -125,11 +126,20 @@ async function handle(req: Request, env: Env): Promise<Response> {
     ]);
     return startSession(req, db, memberId);
   }
-  if (route === "POST login") {
-    const code = str(b, "code", 40).toUpperCase().replace(/[^A-Z0-9]/g, "");
-    const m = await db.prepare("SELECT id FROM members WHERE code_hash = ? AND active = 1").bind(await sha(code)).first<{ id: string }>();
+  if (route === "POST login" || route === "POST join") {
+    const code = str(b, "code", 40).toUpperCase().replace(/[^A-Z0-9]/g, ""), hash = await sha(code);
+    // Mit dem Club-Code wählt man ein freies Profil. Wer mehr als ansehen darf, braucht seinen eigenen Code.
+    const free = "active = 1 AND claimed = 0 AND role = 'mitglied' AND id <> (SELECT owner_id FROM club) AND EXISTS (SELECT 1 FROM club WHERE join_hash = ?)";
+    if (what === "join") {
+      const r = await db.prepare(`UPDATE members SET claimed = 1 WHERE id = ? AND ${free}`).bind(id(b.member_id), hash).run();
+      if (!r.meta.changes) throw new Fail(409, "Dieses Profil ist nicht mehr frei. Wähl ein anderes oder frag euren Admin.");
+      return startSession(req, db, id(b.member_id), true);
+    }
+    const m = await db.prepare("SELECT id, claimed FROM members WHERE code_hash = ? AND active = 1").bind(hash).first<{ id: string; claimed: number }>();
+    if (!m && (await db.prepare("SELECT 1 FROM club WHERE join_hash = ?").bind(hash).first()))
+      return json({ choose: (await db.prepare(`SELECT id, name FROM members WHERE ${free} ORDER BY name COLLATE NOCASE`).bind(hash).all()).results });
     if (!m) throw new Fail(403, "Dieser Code ist nicht gültig. Frag euren Admin nach einem neuen.");
-    return startSession(req, db, m.id);
+    return startSession(req, db, m.id, !m.claimed);
   }
 
   const token = cookieToken(req);
@@ -163,22 +173,66 @@ async function handle(req: Request, env: Env): Promise<Response> {
 
     case "GET state": {
       const r = await db.batch<any>([
-        db.prepare("SELECT name, dues_cents, owner_id, info, dev_hash IS NOT NULL AS has_dev FROM club"),
-        db.prepare("SELECT id, name, real_name, role, active, joined, slip, birthday, email, (SELECT json_group_array(status_id) FROM member_statuses WHERE member_id = members.id) AS status_ids FROM members ORDER BY name COLLATE NOCASE"),
+        db.prepare("SELECT name, dues_cents, owner_id, info, join_hash IS NOT NULL AS \"join\", dev_hash IS NOT NULL AS has_dev FROM club"),
+        db.prepare("SELECT id, name, real_name, role, active, joined, slip, birthday, email, photo, claimed, (SELECT json_group_array(status_id) FROM member_statuses WHERE member_id = members.id) AS status_ids FROM members ORDER BY name COLLATE NOCASE"),
         db.prepare("SELECT * FROM penalties ORDER BY rowid"),
         db.prepare("SELECT * FROM events ORDER BY starts_at"),
         db.prepare("SELECT * FROM rsvps"),
         db.prepare("SELECT id, kind, member_id, event_id, penalty_id, label, qty, cents, date, created_by, cause_id, group_id FROM entries WHERE voided_at IS NULL ORDER BY date DESC, created_at DESC, rowid DESC"),
         db.prepare("SELECT * FROM statuses ORDER BY rowid"),
+        db.prepare("SELECT member_id, best FROM scores ORDER BY best DESC"),
       ]);
-      const [club, members, penalties, events, rsvps, entries, statuses] = r.map((x) => x.results);
+      const [club, members, penalties, events, rsvps, entries, statuses, scores] = r.map((x) => x.results);
       for (const m of members!) {
         m.status_ids = JSON.parse(m.status_ids);
         if (me.role !== "admin" && m.id !== me.id) m.email = "";
       }
       const { has_dev, ...info } = club![0];
       const devState = !isOwner ? null : !has_dev ? "neu" : me.dev_until < Date.now() ? "zu" : "offen";
-      return json({ me: me.id, dev: devState, statuses, club: info, members, penalties, events, rsvps, entries });
+      return json({ me: me.id, dev: devState, statuses, club: info, members, penalties, events, rsvps, entries, scores });
+    }
+
+    // --- Eigenes Profil ---
+    case "GET photo": {
+      const r = await db.prepare("SELECT data FROM photos WHERE member_id = ?").bind(id(rawId)).first<{ data: string }>();
+      if (!r) throw new Fail(404, "Kein Bild");
+      // Die Adresse enthält die Version, deshalb darf das Gerät das Bild behalten.
+      return new Response(Uint8Array.from(atob(r.data), (c) => c.charCodeAt(0)), {
+        headers: { "content-type": "image/jpeg", "x-content-type-options": "nosniff", "cache-control": "private, max-age=31536000, immutable" },
+      });
+    }
+    case "PUT photo": {
+      const memberId = id(rawId), data = str(b, "data", 200_000, true).replace(/^data:image\/jpeg;base64,/, "");
+      if (memberId !== me.id) { admin(); await guard(memberId); }
+      // "/9j/" ist der Anfang jeder JPEG-Datei in Base64.
+      if (data && !/^\/9j\/[A-Za-z0-9+/]+={0,2}$/.test(data)) throw new Fail(400, "Das ist kein passendes Bild.");
+      await db.batch([
+        data ? db.prepare("INSERT INTO photos VALUES (?, ?) ON CONFLICT (member_id) DO UPDATE SET data = excluded.data").bind(memberId, data)
+          : db.prepare("DELETE FROM photos WHERE member_id = ?").bind(memberId),
+        db.prepare("UPDATE members SET photo = ? WHERE id = ?").bind(data ? random(8) : "", memberId),
+      ]);
+      return json({ ok: true });
+    }
+    case "PUT profile":
+      await db.prepare("UPDATE members SET birthday = ?, email = ? WHERE id = ?").bind(born(b), mail(b), me.id).run();
+      return json({ ok: true });
+    case "PUT score":
+      await db.prepare("INSERT INTO scores VALUES (?, ?) ON CONFLICT (member_id) DO UPDATE SET best = max(best, excluded.best)").bind(me.id, int(b, "points", 1, 90)).run();
+      return json({ ok: true });
+    case "POST leave": case "POST members/release": {
+      // Gibt ein Profil wieder zur Auswahl frei, etwa wenn sich jemand vertippt hat.
+      const memberId = action ? id(rawId) : me.id;
+      if (action) { admin(); await guard(memberId); }
+      const r = await db.prepare("UPDATE members SET claimed = 0, code_hash = NULL WHERE id = ? AND role = 'mitglied' AND id <> ?").bind(memberId, me.owner_id).run();
+      if (!r.meta.changes) throw new Fail(400, "Dieses Profil braucht einen eigenen Zugangscode.");
+      await db.prepare("DELETE FROM sessions WHERE member_id = ?").bind(memberId).run();
+      return json({ ok: true });
+    }
+    case "POST joincode": {
+      admin();
+      const code = b.off === true ? "" : random(12);
+      await db.prepare("UPDATE club SET join_hash = ?").bind(code ? await sha(code) : null).run();
+      return json({ code: code.replace(/(.{4})(?=.)/g, "$1-") });
     }
 
     case "POST entries": {
@@ -244,8 +298,8 @@ async function handle(req: Request, env: Env): Promise<Response> {
     }
     case "POST members/code": {
       // Ein neuer Code macht den alten ungültig und meldet die anderen Geräte des Mitglieds ab.
-      admin();
       const memberId = id(rawId), code = random(12);
+      if (memberId !== me.id) admin();
       await guard(memberId);
       const [r] = await db.batch([
         db.prepare("UPDATE members SET code_hash = ? WHERE id = ? AND active = 1").bind(await sha(code), memberId),

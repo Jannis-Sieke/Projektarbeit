@@ -5,7 +5,7 @@ export type RsvpStatus = "ja" | "nein" | "offen";
 
 export type Scope = "einer" | "andere" | "alle";
 
-export interface Club { name: string; dues_cents: number; owner_id: string; info: string }
+export interface Club { name: string; dues_cents: number; owner_id: string; info: string; /** Ob gerade ein gemeinsamer Club-Link gilt. */ join: number }
 export interface Status { id: string; name: string; color: number }
 export interface Member {
   id: string;
@@ -16,6 +16,8 @@ export interface Member {
   slip: number;
   /** Leer, wenn nicht hinterlegt. Die E-Mail sehen nur Admins und das Mitglied selbst. */
   birthday: string; email: string;
+  /** Version des Profilbilds oder leer. claimed: Jemand hat sich mit diesem Profil angemeldet. */
+  photo: string; claimed: number;
 }
 export interface Penalty { id: string; name: string; cents: number; active: number; scope: Scope; /** Zeile auf dem Strafenzettel, 0 wenn sie dort fehlt. */ slip: number }
 export interface ClubEvent {
@@ -34,4 +36,6 @@ export interface State {
   statuses: Status[];
   me: string; club: Club; members: Member[]; penalties: Penalty[];
   events: ClubEvent[]; rsvps: Rsvp[]; entries: Entry[];
+  /** Bestleistung je Mitglied im Kegelspiel. */
+  scores: { member_id: string; best: number }[];
 }

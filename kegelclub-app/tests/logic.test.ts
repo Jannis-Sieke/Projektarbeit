@@ -4,8 +4,10 @@ import type { ClubEvent, Entry, Member, Penalty } from "../shared/types.ts";
 
 const e = (kind: Entry["kind"], member_id: string | null, cents: number, x: Partial<Entry> = {}): Entry =>
   ({ id: Math.random().toString(), kind, member_id, cents, qty: 1, label: "x", date: "2026-03-05", event_id: null, penalty_id: null, created_by: "a", cause_id: null, group_id: null, ...x });
-const m = (id: string, x: Partial<Member> = {}): Member => ({ id, name: id, real_name: "", role: "mitglied", active: 1, joined: "2020-01-01", status_ids: [], slip: 0, birthday: "", email: "", ...x });
+const m = (id: string, x: Partial<Member> = {}): Member => ({ id, name: id, real_name: "", role: "mitglied", active: 1, joined: "2020-01-01", status_ids: [], slip: 0, birthday: "", email: "", photo: "", claimed: 0, ...x });
 const ev = (id: string, day: string): ClubEvent => ({ id, title: id, kind: "kegeln", starts_at: `${day}T19:00`, place: "", note: "", cancelled: 0 });
+
+import { fallen, roll, setUp, settled, step } from "../src/game.ts";
 
 test("offene Beträge und Kassenstand sind getrennt", () => {
   const list = [e("einnahme", null, 10000), e("strafe", "a", 250), e("beitrag", "a", 1000), e("zahlung", "a", 1000), e("ausgabe", null, 3000), e("zahlung", "b", 500)];
@@ -78,4 +80,18 @@ test("Geburtstage: ab heute, dann nächstes Jahr, auch am 29. Februar", () => {
   const list = [m("a", { birthday: "2005-01-06" }), m("b", { birthday: "2004-12-25" }), m("c", { birthday: "2004-02-29" }), m("d"), m("e", { birthday: "2000-01-01", active: 0 })];
   expect(birthdays(list, "2026-12-25").map((x) => [x.member.id, x.date, x.age])).toEqual([["b", "2026-12-25", 22], ["a", "2027-01-06", 22], ["c", "2027-02-28", 23]]);
   expect(birthdays(list, "2028-02-01")[0]!.date).toBe("2028-02-29");
+});
+
+test("Kegelspiel: mittig fällt viel, am Rand geht es in die Gosse, immer kommt die Bahn zur Ruhe", () => {
+  const play = (x: number, angle: number, speed = 200) => {
+    const w = setUp(x); roll(w, angle, speed);
+    let n = 0; while (!settled(w) && n++ < 5000) step(w, 1 / 600);
+    return { w, n };
+  };
+  const centre = Array.from({ length: 21 }, (_, i) => fallen(play(44 + i * 0.6, 0).w));
+  expect(Math.min(...centre)).toBeGreaterThanOrEqual(1);
+  expect(Math.max(...centre)).toBeGreaterThanOrEqual(7);
+  const side = play(50, 0.4).w;
+  expect([side.ball.gutter, fallen(side)]).toEqual([true, 0]);
+  expect(play(50, 0, 120).n).toBeLessThan(5000);
 });

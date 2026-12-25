@@ -3,6 +3,7 @@ import { birthdays, needsSettle, tracked, attendance, balances, byMonth, byPenal
 import type { ClubEvent, Entry, EntryKind, RsvpStatus } from "../shared/types.ts";
 import { call, isDemo } from "./api.ts";
 import { Avatar, Count, Faces, MiniColumns, MiniLine, PinRow, Podium } from "./live.tsx";
+import { Game } from "./play.tsx";
 import { EntryList } from "./sheets.tsx";
 import { Columns, Heat, Line } from "./charts.tsx";
 import { Badges, Bars, Choice, EditButton, Icon, Logo, Top, dayLong, dayMonth, dayParts, dayShort, useClub } from "./ui.tsx";
@@ -10,6 +11,7 @@ import { Badges, Bars, Choice, EditButton, Icon, Logo, Top, dayLong, dayMonth, d
 const icons = {
   list: "M9 6h11M9 12h11M9 18h11M4 6h.01M4 12h.01M4 18h.01", wallet: "M4 7h16v12H4ZM4 7l11-3v3M16 13h.01", line: "M4 4v16h16M7 15l4-5 3 3 5-7",
   book: "M12 6c-2-1.500-5-2-8-1.500v14c3-.5 6 0 8 1.500 2-1.500 5-2 8-1.500v-14c-3-.5-6 0-8 1.500ZM12 6v14", next: "M4 6h16v14H4ZM4 10h16M8 3v4M16 3v4M10 13l3 2-3 2",
+  ball: "M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18ZM10 8h.01M14 7.500h.01M12.500 11h.01", invite: "M9 11a3 3 0 1 0 0-6 3 3 0 0 0 0 6ZM3 20c0-4 2-6 6-6s6 2 6 6M18 8v6M15 11h6", face: "M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8ZM4 21c0-5 3-7 8-7s8 2 8 7",
   cake: "M4 20h16M5 20v-8h14v8M5 15c2 2 3 2 4.700 0 2 2 3 2 4.700 0 2 2 3 2 4.600 0M12 12V8M12 5h.01",
   past: "M4 12a8 8 0 1 0 2.500-5.800M4 4v4h4M12 8v4l3 2", cup: "M7 4h10v5a5 5 0 0 1-10 0ZM7 6H4c0 3 1 4 3 4M17 6h3c0 3-1 4-3 4M12 14v3M8 20h8M9 20c0-2 1-3 3-3s3 1 3 3",
   rank: "M4 20v-7h5v7M9 20V5h6v15M15 20v-9h5v9M3 20h18", columns: "M5 20v-7M12 20V4M19 20v-11", coins: "M12 4c4 0 7 1.300 7 3s-3 3-7 3-7-1.300-7-3 3-3 7-3ZM5 7v5c0 1.700 3 3 7 3s7-1.300 7-3V7M5 12v5c0 1.700 3 3 7 3s7-1.300 7-3v-5",
@@ -67,11 +69,15 @@ export function Home({ sub }: { sub: string }) {
   const top = ranking(s.members, penaltiesIn(s.entries, year), "").filter((b) => b.value).slice(0, 5);
   const yes = next ? s.rsvps.filter((r) => r.event_id === next.id && r.status === "ja").length : 0;
   const last = pastEvenings(s.events, "").at(-1);
+  const scores = s.scores.flatMap((x) => { const m = s.members.find((y) => y.id === x.member_id && y.active); return m ? [{ id: m.id, name: m.name, value: x.best }] : []; }).sort((a, b) => b.value - a.value);
+  const king = scores[0];
   const party = birthdays(s.members, today()).filter((b) => daysTo(b.date) <= 14);
   const parts: Part[] = [
     { id: "strafen", name: "Meiste Strafen", icon: "cup", note: `Top 5 in ${year}`, body: <>
       {top.length ? <Ranking bars={top} format={euro} /> : <p className="hint">In diesem Jahr gibt es noch keine Strafen.</p>}
       <a className="link" href="#statistik/rangliste">Zur ganzen Rangliste</a></> },
+    { id: "spiel", name: "Kegelspiel", icon: "ball", note: king ? `Rekord: ${king.value} Holz, ${king.name}` : "Wer schafft die meisten Holz?", body: <><Game />
+      {!!scores.length && <><h2>Bestenliste</h2><Ranking bars={scores} format={(n) => `${n} Holz`} /></>}</> },
     { id: "buchungen", name: "Deine Buchungen", icon: "list", note: "Strafen und Zahlungen", body: <>
       <EntryList hideName readOnly entries={s.entries.filter((e) => e.member_id === me.id).slice(0, 10)} />
       <button type="button" className="link" onClick={() => open({ type: "member", id: me.id })}>Dein ganzes Konto</button></> },
@@ -317,7 +323,7 @@ export function Stats({ sub }: { sub: string }) {
   );
 }
 
-export function ClubView({ sub, reload }: { sub: string; reload: () => void }) {
+export function ClubView({ sub }: { sub: string }) {
   const { s, me, writer, admin, open } = useClub();
   const [old, setOld] = useState(false);
   const members = s.members.filter((m) => m.active || old), penalties = s.penalties.filter((p) => p.active || old);
@@ -344,12 +350,14 @@ export function ClubView({ sub, reload }: { sub: string; reload: () => void }) {
     ...(rules.length ? [{ id: "regeln", name: "Regeln", icon: "rules" as const, note: "Kurz zusammengefasst", body: <dl className="rules">{rules.map(([title, text]) => <div key={title}><dt>{title}</dt><dd>{text}</dd></div>)}</dl> }] : []),
   ];
   const extra: Tile[] = [
+    { name: "Dein Profil", icon: "face", note: me.photo ? "Bild und Angaben" : "Bild hinzufügen", art: <Avatar id={me.id} />, onOpen: () => open({ type: "profile" }) },
+    ...(admin ? [{ name: "Mitglieder einladen", icon: "invite" as const, note: s.members.some((m) => m.active && !m.claimed) ? `${s.members.filter((m) => m.active && !m.claimed).length} noch nicht dabei` : "Alle angemeldet", onOpen: () => open({ type: "invite" }) }] : []),
     ...(admin ? [{ name: "Club bearbeiten", icon: "edit" as const, note: "Name, Beitrag, Regeln", onOpen: () => open({ type: "club" }) }] : []),
     ...(admin && s.dev ? [{ name: "Entwicklerbereich", icon: "lock" as const, note: "Status und Rechte", onOpen: () => open({ type: "dev" }) }] : []),
   ];
   return (
     <Page tab="club" title="Club" sub={sub} parts={parts} extra={extra}>
-      <Top title="Club">{!isDemo && <button type="button" onClick={async () => { await call("POST", "logout", {}).catch(() => {}); reload(); }}>Abmelden</button>}</Top>
+      <Top title="Club">{!isDemo && <button type="button" onClick={async () => { await call("POST", "logout", {}).catch(() => {}); location.reload(); }}>Abmelden</button>}</Top>
     </Page>
   );
 }

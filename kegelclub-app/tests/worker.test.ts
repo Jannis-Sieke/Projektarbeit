@@ -11,7 +11,7 @@ beforeAll(async () => {
   const proxy = await getPlatformProxy<Env>({ persist: false });
   env = { DB: proxy.env.DB, SETUP_KEY: "geheim" };
   dispose = proxy.dispose;
-  const sql = ["0001_start", "0002_entwickler_status", "0003_buergerlicher_name", "0004_mehrere_status", "0005_strafenzettel", "0006_geburtstag_email"].map((f) => readFileSync(`migrations/${f}.sql`, "utf8")).join("\n").replace(/^\s*--.*$/gm, "");
+  const sql = ["0001_start", "0002_entwickler_status", "0003_buergerlicher_name", "0004_mehrere_status", "0005_strafenzettel", "0006_geburtstag_email", "0007_profile_und_spiel"].map((f) => readFileSync(`migrations/${f}.sql`, "utf8")).join("\n").replace(/^\s*--.*$/gm, "");
   await env.DB.batch(sql.split(";").filter((s) => s.trim()).map((s) => env.DB.prepare(s)));
 });
 afterAll(() => dispose());
@@ -163,6 +163,57 @@ test("E-Mail-Adressen sehen nur Admins und das Mitglied selbst", async () => {
   for (const x of [{ email: "keine Adresse" }, { email: "a@b.de?bcc=c@d.de" }, { birthday: "2001-02-30" }])
     expect((await call(admin, "PUT", "members/bernd", { ...member("Bernd"), ...x })).status).toBe(400);
   expect((await call(admin, "PUT", "members/bernd", { ...member("Bernd"), birthday: "" })).status).toBe(200);
+});
+
+test("Club-Link: Profil einmal auswählen, danach ist es belegt", async () => {
+  for (const [id, name] of [["dora", "Dora"], ["emil", "Emil"]]) await call(admin, "PUT", `members/${id}`, member(name!));
+  expect((await call(bernd, "POST", "joincode", {})).status).toBe(403);
+  const { code } = (await call(admin, "POST", "joincode", {})).data;
+  const free = async () => ((await call("", "POST", "login", { code })).data.choose as { id: string }[]).map((m) => m.id);
+  const list = await free();
+  expect(list).toEqual(expect.arrayContaining(["dora", "emil"]));
+  // Belegte Profile, der Besitzer und alle mit mehr Rechten stehen nicht zur Auswahl.
+  const me = (await state(admin)).me;
+  for (const id of ["bernd", "kasse", me]) {
+    expect(list).not.toContain(id);
+    expect((await call("", "POST", "join", { code, member_id: id })).status).toBe(409);
+  }
+  expect((await call("", "POST", "join", { code: "FALSCH", member_id: "dora" })).status).toBe(409);
+  const both = await Promise.all([call("", "POST", "join", { code, member_id: "dora" }), call("", "POST", "join", { code, member_id: "dora" })]);
+  expect(both.map((r) => r.status).sort()).toEqual([200, 409]);
+  const dora = both.find((r) => r.status === 200)!.cookie;
+  expect((await state(dora)).me).toBe("dora");
+  expect(await free()).not.toContain("dora");
+  // Eigener Code für ein weiteres Gerät, aber nicht für andere.
+  expect((await call(dora, "POST", "members/dora/code", {})).status).toBe(200);
+  expect((await call(dora, "POST", "members/emil/code", {})).status).toBe(403);
+  expect((await call(dora, "POST", "members/bernd/release", {})).status).toBe(403);
+  expect((await call(dora, "POST", "leave", {})).status).toBe(200);
+  expect((await call(dora, "GET", "state")).status).toBe(401);
+  expect(await free()).toContain("dora");
+  expect((await call(admin, "POST", "leave", {})).status).toBe(400);
+  await call(admin, "POST", "joincode", { off: true });
+  expect((await call("", "POST", "login", { code })).status).toBe(403);
+  expect((await call("", "POST", "join", { code, member_id: "emil" })).status).toBe(409);
+});
+
+test("Profilbild, eigene Angaben und Bestleistung", async () => {
+  const data = "data:image/jpeg;base64,/9j/4AAQSkZJRg==";
+  expect((await call(bernd, "PUT", "photo/bernd", { data })).status).toBe(200);
+  expect((await call(bernd, "PUT", "photo/kasse", { data })).status).toBe(403);
+  for (const bad of ["data:image/svg+xml;base64,PHN2Zz4=", "<svg>", "/9j/" + "A".repeat(200_001)]) expect((await call(bernd, "PUT", "photo/bernd", { data: bad })).status).toBe(400);
+  expect((await state(writer)).members.find((m) => m.id === "bernd")!.photo).not.toBe("");
+  const get = (cookie: string) => worker.fetch(new Request("https://club.test/api/photo/bernd", { headers: { cookie } }), env);
+  const img = await get(writer);
+  expect([img.status, img.headers.get("content-type"), new Uint8Array(await img.arrayBuffer())[0]]).toEqual([200, "image/jpeg", 255]);
+  expect((await get("")).status).toBe(401);
+  expect((await call(admin, "PUT", "photo/bernd", { data: "" })).status).toBe(200);
+  expect((await get(writer)).status).toBe(404);
+  await call(bernd, "PUT", "profile", { birthday: "2001-01-02", email: "neu@club.test" });
+  expect((await state(bernd)).members.find((m) => m.id === "bernd")).toMatchObject({ birthday: "2001-01-02", email: "neu@club.test", role: "mitglied" });
+  for (const points of [40, 30]) await call(bernd, "PUT", "score", { points });
+  expect((await state(bernd)).scores).toEqual([{ member_id: "bernd", best: 40 }]);
+  expect((await call(bernd, "PUT", "score", { points: 91 })).status).toBe(400);
 });
 
 test("Admin kann sich nicht aussperren, Ehemalige verlieren den Zugang", async () => {
