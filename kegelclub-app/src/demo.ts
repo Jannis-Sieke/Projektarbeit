@@ -9,9 +9,9 @@ const sample: ClubFile = {
   name: "Gut Holz 09", dues_cents: 1000, info: "Beginn: jeden vierten Samstag um 16 Uhr",
   statuses: [{ id: "vorstand", name: "Vorstand", color: 2 }, { id: "mitglied", name: "Mitglied", color: 5 }],
   penalties: ([["Gossenball", 50, "einer"], ["Klingeln", 100, "einer"], ["Zu spät", 200, "einer"], ["Kranzwurf", 500, "andere"], ["Unentschuldigtes Fehlen", 2000, "einer"]] as const)
-    .map(([name, cents, scope], i) => ({ id: `p${i}`, name, cents, scope, active: 1 })),
+    .map(([name, cents, scope], i) => ({ id: `p${i}`, name, cents, scope, active: 1, slip: 0 })),
   members: ["Andrea", "Bernd", "Claudia", "Dieter", "Frank", "Heike", "Jörg", "Kalle"].map((name, i) => ({
-    id: `m${i}`, name, real_name: "", role: i ? "mitglied" : "admin", active: 1, joined: "2024-01-01", status_ids: [i ? "mitglied" : "vorstand"], owner: !i })),
+    id: `m${i}`, name, real_name: "", role: i ? "mitglied" : "admin", active: 1, joined: "2024-01-01", status_ids: [i ? "mitglied" : "vorstand"], slip: 0, owner: !i })),
 };
 const files = import.meta.glob<ClubFile>("../club.local.json", { eager: true, import: "default" });
 const club = Object.values(files)[0] ?? sample;
@@ -62,7 +62,7 @@ function build(): State {
     // Der letzte Abend bleibt offen, damit sich das Abrechnen ausprobieren lässt.
     if (k === 0) continue;
     const absent = Object.fromEntries(members.filter((m) => !here.includes(m.id)).map((m) => [m.id, "entschuldigt" as const]));
-    book(settle({ fines: s.entries, present: here, absent, dues: club.dues_cents, event, batch: "" }).entries);
+    book(settle({ entries: s.entries, present: here, absent, dues: club.dues_cents, event, batch: "" }).entries);
     for (const m of members) if (k < -1 || rnd() < 0.55) {
       const cents = s.entries.reduce((x, e) => (e.member_id === m.id ? x + (e.kind === "zahlung" ? -e.cents : e.cents) : x), 0);
       if (cents > 0) add({ kind: "zahlung", label: "Zahlung", cents, date: at(saturday + 28 * k + 7), member_id: m.id });

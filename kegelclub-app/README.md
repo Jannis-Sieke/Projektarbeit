@@ -59,6 +59,9 @@ Danach legst du beim nächsten Öffnen ein neues fest.
 
 Dieses Repository ist öffentlich. Echte Namen und der Strafenkatalog liegen deshalb in `club.local.json`,
 das git ignoriert. Dieselbe Datei wird im Entwicklerbereich importiert und, falls vorhanden, im Entwurf benutzt.
+Jeder Teil der Datei ist einzeln importierbar, zum Beispiel nur `events` und `entries` aus einer alten Tabelle.
+`slip` legt Zeile (Strafe) und Spalte (Mitglied) in der Ansicht „Strafenzettel“ fest.
+Der Beitrag gilt je Monat: Beim Abrechnen eines Abends wird er nur gebucht, wenn er noch fehlt.
 
 Es gibt keine Passwörter. Jedes Mitglied bekommt einen persönlichen Code als Link.
 Ein neuer Code sperrt den alten und meldet andere Geräte ab.

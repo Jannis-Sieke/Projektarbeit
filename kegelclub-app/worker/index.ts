@@ -65,6 +65,25 @@ const cookieToken = (req: Request) => /(?:^|;\s*)kc=([A-Z0-9]+)/.exec(req.header
 const cookie = (req: Request, value: string, days: number) =>
   `kc=${value}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${days * 86400}${new URL(req.url).protocol === "https:" ? "; Secure" : ""}`;
 
+/** Prüft eine Buchung vom Gerät oder aus einer Datei. */
+function entryRow(e: Body): Omit<Entry, "created_by"> {
+  const kind = oneOf(e, "kind", ["strafe", "beitrag", "zahlung", "einnahme", "ausgabe"] as const);
+  const row: Omit<Entry, "created_by"> = {
+    id: id(e.id), kind, label: str(e, "label"), qty: int(e, "qty", 1, 999), cents: int(e, "cents", 1, 10_000_000),
+    date: when(e, "date", false), member_id: optId(e.member_id), event_id: optId(e.event_id), penalty_id: optId(e.penalty_id),
+    cause_id: optId(e.cause_id), group_id: optId(e.group_id),
+  };
+  if ((kind === "einnahme" || kind === "ausgabe") !== (row.member_id === null)) throw new Fail(400, "Mitglied passt nicht zur Buchungsart");
+  return row;
+}
+const addEntries = (db: D1Database, rows: Omit<Entry, "created_by">[], by: string) =>
+  db.prepare(
+    `INSERT INTO entries (id, kind, member_id, event_id, penalty_id, label, qty, cents, date, cause_id, group_id, created_by, created_at)
+     SELECT value ->> 'id', value ->> 'kind', value ->> 'member_id', value ->> 'event_id', value ->> 'penalty_id',
+            value ->> 'label', value ->> 'qty', value ->> 'cents', value ->> 'date', value ->> 'cause_id', value ->> 'group_id', ?2, ?3
+     FROM json_each(?1) WHERE true ON CONFLICT (id) DO NOTHING`,
+  ).bind(JSON.stringify(rows), by, new Date().toISOString());
+
 async function startSession(req: Request, db: D1Database, memberId: string) {
   const token = random(40);
   await db.batch([
@@ -138,7 +157,7 @@ async function handle(req: Request, env: Env): Promise<Response> {
     case "GET state": {
       const r = await db.batch<any>([
         db.prepare("SELECT name, dues_cents, owner_id, info, dev_hash IS NOT NULL AS has_dev FROM club"),
-        db.prepare("SELECT id, name, real_name, role, active, joined, (SELECT json_group_array(status_id) FROM member_statuses WHERE member_id = members.id) AS status_ids FROM members ORDER BY name COLLATE NOCASE"),
+        db.prepare("SELECT id, name, real_name, role, active, joined, slip, (SELECT json_group_array(status_id) FROM member_statuses WHERE member_id = members.id) AS status_ids FROM members ORDER BY name COLLATE NOCASE"),
         db.prepare("SELECT * FROM penalties ORDER BY rowid"),
         db.prepare("SELECT * FROM events ORDER BY starts_at"),
         db.prepare("SELECT * FROM rsvps"),
@@ -155,24 +174,10 @@ async function handle(req: Request, env: Env): Promise<Response> {
     case "POST entries": {
       writer();
       if (!Array.isArray(b.entries) || !b.entries.length || b.entries.length > 500) throw new Fail(400, "Keine Buchungen");
-      const rows = (b.entries as Body[]).map((e) => {
-        const kind = oneOf(e, "kind", ["strafe", "beitrag", "zahlung", "einnahme", "ausgabe"] as const);
-        const row: Omit<Entry, "created_by"> = {
-          id: id(e.id), kind, label: str(e, "label"), qty: int(e, "qty", 1, 999), cents: int(e, "cents", 1, 10_000_000),
-          date: when(e, "date", false), member_id: optId(e.member_id), event_id: optId(e.event_id), penalty_id: optId(e.penalty_id),
-          cause_id: optId(e.cause_id), group_id: optId(e.group_id),
-        };
-        if ((kind === "einnahme" || kind === "ausgabe") !== (row.member_id === null)) throw new Fail(400, "Mitglied passt nicht zur Buchungsart");
-        return row;
-      });
+      const rows = (b.entries as Body[]).map(entryRow);
       // Eine Anweisung für alle Zeilen: ganz oder gar nicht. Die IDs kommen vom Gerät,
       // ein erneutes Senden nach einem Funkloch bucht deshalb nichts doppelt.
-      await db.prepare(
-        `INSERT INTO entries (id, kind, member_id, event_id, penalty_id, label, qty, cents, date, cause_id, group_id, created_by, created_at)
-         SELECT value ->> 'id', value ->> 'kind', value ->> 'member_id', value ->> 'event_id', value ->> 'penalty_id',
-                value ->> 'label', value ->> 'qty', value ->> 'cents', value ->> 'date', value ->> 'cause_id', value ->> 'group_id', ?2, ?3
-         FROM json_each(?1) WHERE true ON CONFLICT (id) DO NOTHING`,
-      ).bind(JSON.stringify(rows), me.id, new Date().toISOString()).run();
+      await addEntries(db, rows, me.id).run();
       return json({ ok: true });
     }
     case "PUT entries": {
@@ -208,9 +213,9 @@ async function handle(req: Request, env: Env): Promise<Response> {
     case "PUT penalties":
       writer();
       await db.prepare(
-        `INSERT INTO penalties (id, name, cents, active, scope) VALUES (?, ?, ?, ?, ?)
-         ON CONFLICT (id) DO UPDATE SET name = excluded.name, cents = excluded.cents, active = excluded.active, scope = excluded.scope`,
-      ).bind(id(rawId), str(b, "name"), int(b, "cents", 1, 1_000_000), int(b, "active", 0, 1), oneOf(b, "scope", SCOPES)).run();
+        `INSERT INTO penalties (id, name, cents, active, scope, slip) VALUES (?, ?, ?, ?, ?, ?)
+         ON CONFLICT (id) DO UPDATE SET name = excluded.name, cents = excluded.cents, active = excluded.active, scope = excluded.scope, slip = excluded.slip`,
+      ).bind(id(rawId), str(b, "name"), int(b, "cents", 1, 1_000_000), int(b, "active", 0, 1), oneOf(b, "scope", SCOPES), int(b, "slip", 0, 999)).run();
       return json({ ok: true });
 
     case "PUT members": {
@@ -221,9 +226,9 @@ async function handle(req: Request, env: Env): Promise<Response> {
       await guard(memberId);
       // Rechte und Status stehen hier bewusst nicht: die ändert nur "PUT roles".
       await db.prepare(
-        `INSERT INTO members (id, name, real_name, role, active, joined) VALUES (?, ?, ?, 'mitglied', ?, ?)
-         ON CONFLICT (id) DO UPDATE SET name = excluded.name, real_name = excluded.real_name, active = excluded.active, joined = excluded.joined`,
-      ).bind(memberId, str(b, "name", 40), str(b, "real_name", 60, true), active, when(b, "joined", false)).run();
+        `INSERT INTO members (id, name, real_name, role, active, joined, slip) VALUES (?, ?, ?, 'mitglied', ?, ?, ?)
+         ON CONFLICT (id) DO UPDATE SET name = excluded.name, real_name = excluded.real_name, active = excluded.active, joined = excluded.joined, slip = excluded.slip`,
+      ).bind(memberId, str(b, "name", 40), str(b, "real_name", 60, true), active, when(b, "joined", false), int(b, "slip", 0, 999)).run();
       return json({ ok: true });
     }
     case "POST members/code": {
@@ -318,29 +323,33 @@ async function handle(req: Request, env: Env): Promise<Response> {
       // Clubdaten aus einer Datei. Vorhandenes bleibt unverändert, ein zweiter Import schadet nicht.
       dev();
       const list = (key: string) => {
-        const v = b[key];
-        if (!Array.isArray(v) || v.length > 200 || v.some((x) => !x || typeof x !== "object")) throw new Fail(400, `In der Datei fehlt: ${key}`);
+        const v = b[key] ?? [];
+        if (!Array.isArray(v) || v.length > 2000 || v.some((x) => !x || typeof x !== "object")) throw new Fail(400, `In der Datei fehlt: ${key}`);
         return v as Body[];
       };
       const statuses = list("statuses").map((x) => ({ id: id(x.id), name: str(x, "name", 30), color: int(x, "color", 0, 7) }));
-      const penalties = list("penalties").map((x) => ({ id: id(x.id), name: str(x, "name"), cents: int(x, "cents", 1, 1_000_000), scope: oneOf(x, "scope", SCOPES) }));
+      const penalties = list("penalties").map((x) => ({ id: id(x.id), name: str(x, "name"), cents: int(x, "cents", 1, 1_000_000), scope: oneOf(x, "scope", SCOPES), slip: int(x, "slip", 0, 999) }));
       const members = list("members").map((x) => ({
-        id: id(x.id), name: str(x, "name", 40), real_name: str(x, "real_name", 60, true), role: oneOf(x, "role", ROLES), status_ids: idList(x.status_ids), joined: when(x, "joined", false), owner: x.owner === true,
+        id: id(x.id), name: str(x, "name", 40), real_name: str(x, "real_name", 60, true), role: oneOf(x, "role", ROLES), status_ids: idList(x.status_ids), joined: when(x, "joined", false), slip: int(x, "slip", 0, 999), owner: x.owner === true,
       }));
-      const events = b.events === undefined ? [] : list("events").map((x) => ({ id: id(x.id), title: str(x, "title"), kind: oneOf(x, "kind", EVENT_KINDS), starts_at: when(x, "starts_at", true) }));
+      const events = list("events").map((x) => ({ id: id(x.id), title: str(x, "title"), kind: oneOf(x, "kind", EVENT_KINDS), starts_at: when(x, "starts_at", true) }));
+      // "owner" steht in der Datei für den, der sie importiert.
+      const entries = list("entries").map((x) => entryRow(x.member_id === "owner" ? { ...x, member_id: me.id } : x));
+      if (![statuses, penalties, members, events, entries].some((x) => x.length)) throw new Fail(400, "In der Datei stehen keine Clubdaten.");
       const mine = members.find((m) => m.owner);
       await db.batch([
-        db.prepare("UPDATE club SET name = ?, dues_cents = ?, info = ?").bind(str(b, "name"), int(b, "dues_cents", 0, 1_000_000), str(b, "info", 4000, true)),
+        ...(b.name === undefined ? [] : [db.prepare("UPDATE club SET name = ?, dues_cents = ?, info = ?").bind(str(b, "name"), int(b, "dues_cents", 0, 1_000_000), str(b, "info", 4000, true))]),
         db.prepare("INSERT INTO statuses SELECT value ->> 'id', value ->> 'name', value ->> 'color' FROM json_each(?) WHERE true ON CONFLICT DO NOTHING").bind(JSON.stringify(statuses)),
-        db.prepare("INSERT INTO penalties (id, name, cents, scope) SELECT value ->> 'id', value ->> 'name', value ->> 'cents', value ->> 'scope' FROM json_each(?) WHERE true ON CONFLICT DO NOTHING").bind(JSON.stringify(penalties)),
-        db.prepare("INSERT INTO members (id, name, real_name, role, joined) SELECT value ->> 'id', value ->> 'name', value ->> 'real_name', value ->> 'role', value ->> 'joined' FROM json_each(?) WHERE true ON CONFLICT DO NOTHING")
+        db.prepare("INSERT INTO penalties (id, name, cents, scope, slip) SELECT value ->> 'id', value ->> 'name', value ->> 'cents', value ->> 'scope', value ->> 'slip' FROM json_each(?) WHERE true ON CONFLICT DO NOTHING").bind(JSON.stringify(penalties)),
+        db.prepare("INSERT INTO members (id, name, real_name, role, joined, slip) SELECT value ->> 'id', value ->> 'name', value ->> 'real_name', value ->> 'role', value ->> 'joined', value ->> 'slip' FROM json_each(?) WHERE true ON CONFLICT DO NOTHING")
           .bind(JSON.stringify(members.filter((m) => !m.owner))),
         db.prepare("INSERT INTO events (id, title, kind, starts_at) SELECT value ->> 'id', value ->> 'title', value ->> 'kind', value ->> 'starts_at' FROM json_each(?) WHERE true ON CONFLICT DO NOTHING").bind(JSON.stringify(events)),
-        db.prepare("UPDATE members SET real_name = coalesce(?, real_name), joined = coalesce(?, joined) WHERE id = ?").bind(mine?.real_name ?? null, mine?.joined ?? null, me.id),
+        db.prepare("UPDATE members SET real_name = coalesce(?, real_name), joined = coalesce(?, joined), slip = coalesce(?, slip) WHERE id = ?").bind(mine?.real_name ?? null, mine?.joined ?? null, mine?.slip ?? null, me.id),
         // Nur wer noch keinen Status hat, bekommt den aus der Datei. Eigene Änderungen bleiben so erhalten.
         db.prepare(`INSERT INTO member_statuses SELECT value ->> 'm', value ->> 's' FROM json_each(?)
           WHERE value ->> 'm' NOT IN (SELECT member_id FROM member_statuses)`)
           .bind(JSON.stringify(members.flatMap((m) => m.status_ids.map((s) => ({ m: m.owner ? me.id : m.id, s }))))),
+        addEntries(db, entries, me.id),
       ]);
       return json({ ok: true });
     }

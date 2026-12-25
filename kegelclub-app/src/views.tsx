@@ -1,6 +1,6 @@
 import { useState, type ReactNode } from "react";
-import { attendance, balances, byMonth, byPenalty, cash, cashHistory, euro, pastEvenings, penaltiesIn, priciest, ranking, specials, today, years } from "../shared/logic.ts";
-import type { ClubEvent, Entry, EntryKind, RsvpStatus, State } from "../shared/types.ts";
+import { needsSettle, tracked, attendance, balances, byMonth, byPenalty, cash, cashHistory, euro, pastEvenings, penaltiesIn, priciest, ranking, specials, today, years } from "../shared/logic.ts";
+import type { ClubEvent, Entry, EntryKind, RsvpStatus } from "../shared/types.ts";
 import { call, isDemo } from "./api.ts";
 import { EntryList } from "./sheets.tsx";
 import { Columns, Heat, Line } from "./charts.tsx";
@@ -60,6 +60,7 @@ export function Home({ sub }: { sub: string }) {
   const year = today().slice(0, 4);
   const top = ranking(s.members, penaltiesIn(s.entries, year), "").filter((b) => b.value).slice(0, 5);
   const yes = next ? s.rsvps.filter((r) => r.event_id === next.id && r.status === "ja").length : 0;
+  const last = pastEvenings(s.events, "").at(-1);
   const parts: Part[] = [
     { id: "strafen", name: "Meiste Strafen", icon: "cup", note: `Top 5 in ${year}`, body: <>
       {top.length ? <Bars bars={top} format={euro} onPick={(id) => open({ type: "member", id })} /> : <p className="hint">In diesem Jahr gibt es noch keine Strafen.</p>}
@@ -70,6 +71,7 @@ export function Home({ sub }: { sub: string }) {
   ];
   return (
     <Page tab="start" title="Start" sub={sub} parts={parts} extra={[
+      ...(writer && last ? [{ name: "Strafenzettel", icon: "grid" as const, note: `Vom ${dayShort(last.starts_at)} übertragen`, onOpen: () => open({ type: "slip", eventId: last.id }) }] : []),
       { name: "Strafenkatalog", icon: "coins", note: "Was kostet was?", href: "club/strafen" },
       { name: "Teilnahme", icon: "check", note: "Wer ist oft dabei?", href: "statistik/teilnahme" },
     ]}>
@@ -168,9 +170,6 @@ export function Money({ sub }: { sub: string }) {
   );
 }
 
-/** Kegelabend, für den noch keine Beiträge gebucht sind. */
-const canSettle = (s: State, ev: ClubEvent) => !ev.cancelled && ev.kind === "kegeln" && !s.entries.some((e) => e.kind === "beitrag" && e.event_id === ev.id);
-
 function EventRow({ ev, past }: { ev: ClubEvent; past?: boolean }) {
   const { s, writer, open, save } = useClub();
   const [edit, setEdit] = useState(false);
@@ -197,8 +196,9 @@ function EventRow({ ev, past }: { ev: ClubEvent; past?: boolean }) {
         {writer && <p className="actions low">
           <button type="button" onClick={() => open({ type: "event", id: ev.id })}>Bearbeiten</button>
           {!ev.cancelled && <button type="button" aria-expanded={edit} onClick={() => setEdit(!edit)}>{edit ? "Fertig" : "Teilnahme"}</button>}
-          {past && !ev.cancelled && <button type="button" onClick={() => open({ type: "fine", eventId: ev.id })}>Strafen</button>}
-          {past && canSettle(s, ev) && <button type="button" className="primary" onClick={() => open({ type: "settle", eventId: ev.id })}>Abrechnen</button>}
+          {past && !ev.cancelled && ev.kind === "kegeln" && <button type="button" onClick={() => open({ type: "slip", eventId: ev.id })}>Zettel</button>}
+          {past && !ev.cancelled && <button type="button" onClick={() => open({ type: "fine", eventId: ev.id })}>Einzelne Strafe</button>}
+          {past && needsSettle(s, ev) && <button type="button" className="primary" onClick={() => open({ type: "settle", eventId: ev.id })}>Abrechnen</button>}
         </p>}
         {edit && <><p className="hint">Tippen wechselt zwischen dabei und nicht dabei.</p>
           <div className="chips">{active.map((m) => <button type="button" key={m.id} aria-pressed={status(m.id) === "ja"} onClick={() => save("PUT", `rsvps/${ev.id}`, { member_id: m.id, status: status(m.id) === "ja" ? "nein" : "ja" })}>{m.name}</button>)}</div></>}
@@ -214,7 +214,7 @@ export function Events({ sub }: { sub: string }) {
   const next = upcoming(s.events);
   const past = s.events.filter((e) => e.starts_at.slice(0, 10) <= today()).reverse();
   const first = next.find((e) => !e.cancelled);
-  const unsettled = past.filter((e) => canSettle(s, e)).length;
+  const unsettled = past.filter((e) => needsSettle(s, e)).length;
   const add = writer && <button type="button" className="primary" onClick={() => open({ type: "event" })}>Neuer Termin</button>;
   const parts: Part[] = [
     { id: "kommende", name: "Kommende Termine", icon: "next", note: `${next.length} geplant`,
@@ -256,7 +256,8 @@ export function Stats({ sub }: { sub: string }) {
   const join = (n: string[]) => (n.length > 2 ? `${n[0]} und ${n.length - 1} weitere` : n.join(" und "));
   const often = known.filter((k) => s.penalties.find((p) => p.id === k.id)?.scope === "einer").sort((a, b) => b.qty - a.qty)[0];
   const king = often ? ranking(s.members, fines, often.id) : [];
-  const tidy = ranking(s.members, fines, "").filter((b) => att.some((a) => a.id === b.id && a.was > 0))
+  const counted = new Set(tracked(evenings, s.rsvps).map((e) => e.id));
+  const tidy = ranking(s.members, fines.filter((e) => counted.has(e.event_id!)), "").filter((b) => att.some((a) => a.id === b.id && a.was > 0))
     .map((b) => ({ ...b, value: b.value / att.find((a) => a.id === b.id)!.was })).sort((a, b) => a.value - b.value);
   const period = <Choice label="Zeitraum" value={year} options={[...all.map((y): [string, string] => [y, y]), ["", "Gesamt"]]} onChange={setYear} />;
   const none = <p className="hint">In diesem Zeitraum gibt es dazu noch keine Einträge.</p>;
@@ -276,7 +277,7 @@ export function Stats({ sub }: { sub: string }) {
             {kinds.length > 8 && <button type="button" className="link" onClick={() => setAllKinds(!allKinds)}>{allKinds ? "Weniger zeigen" : `Alle ${kinds.length} zeigen`}</button>}</> },
     { id: "abende", name: "Strafen je Abend", icon: "grid", note: "Spieler und Abende", body: !recent.length || !fines.length ? none : <>
             <p className="hint">Strafen in Euro. Je kräftiger, desto teurer. × bedeutet gefehlt.</p>
-            <Heat members={s.members.filter((m) => m.active)} evenings={recent} fines={fines} was={(e, m) => s.rsvps.some((r) => r.event_id === e && r.member_id === m && r.status === "ja")} onPick={(id) => open({ type: "member", id })} /></> },
+            <Heat members={s.members.filter((m) => m.active)} evenings={recent} fines={fines} was={(e, m) => !s.rsvps.some((r) => r.event_id === e) || s.rsvps.some((r) => r.event_id === e && r.member_id === m && r.status === "ja")} onPick={(id) => open({ type: "member", id })} /></> },
     { id: "wuerfe", name: "Kranz und alle Neune", icon: "star", note: "Die besten Würfe", body: !throwers.length ? none : <Bars bars={throwers} format={(n) => (n === 1 ? "1 Wurf" : `${n} Würfe`)} onPick={(id) => open({ type: "member", id })} /> },
     { id: "teilnahme", name: "Teilnahme", icon: "check", note: "Wer ist oft dabei?", body: !att.length ? none : <Bars bars={att} format={(n) => `${n} %`} detail={(b) => { const a = b as (typeof att)[number]; return `${a.was} von ${a.of}`; }} onPick={(id) => open({ type: "member", id })} /> },
   ];

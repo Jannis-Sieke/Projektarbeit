@@ -1,10 +1,10 @@
 import { expect, test } from "vitest";
-import { attendance, balances, byMonth, cash, cashHistory, fineEntries, parseEuro, priciest, ranking, settle, specials } from "../shared/logic.ts";
+import { attendance, balances, byMonth, cash, cashHistory, fineEntries, parseEuro, priciest, ranking, settle, slipColumns, slipRows, specials } from "../shared/logic.ts";
 import type { ClubEvent, Entry, Member, Penalty } from "../shared/types.ts";
 
 const e = (kind: Entry["kind"], member_id: string | null, cents: number, x: Partial<Entry> = {}): Entry =>
   ({ id: Math.random().toString(), kind, member_id, cents, qty: 1, label: "x", date: "2026-03-05", event_id: null, penalty_id: null, created_by: "a", cause_id: null, group_id: null, ...x });
-const m = (id: string, x: Partial<Member> = {}): Member => ({ id, name: id, real_name: "", role: "mitglied", active: 1, joined: "2020-01-01", status_ids: [], ...x });
+const m = (id: string, x: Partial<Member> = {}): Member => ({ id, name: id, real_name: "", role: "mitglied", active: 1, joined: "2020-01-01", status_ids: [], slip: 0, ...x });
 const ev = (id: string, day: string): ClubEvent => ({ id, title: id, kind: "kegeln", starts_at: `${day}T19:00`, place: "", note: "", cancelled: 0 });
 
 test("offene Beträge und Kassenstand sind getrennt", () => {
@@ -28,7 +28,7 @@ test("Rangliste zählt Anzahl oder Betrag und behält Ehemalige nur mit Werten",
 test("Teilnahme zählt erst ab Eintritt", () => {
   const evs = [ev("1", "2026-01-10"), ev("2", "2026-02-10")];
   const r = attendance([m("a"), m("neu", { joined: "2026-02-01" })], evs, [
-    { event_id: "2", member_id: "a", status: "ja" }, { event_id: "2", member_id: "neu", status: "ja" }]);
+    { event_id: "1", member_id: "a", status: "nein" }, { event_id: "2", member_id: "a", status: "ja" }, { event_id: "2", member_id: "neu", status: "ja" }]);
   expect(r.map((b) => [b.id, b.value])).toEqual([["neu", 100], ["a", 50]]);
 });
 
@@ -39,7 +39,7 @@ test("Monate und teuerster Abend", () => {
   expect(priciest([], fines)).toBeNull();
 });
 
-const pen = (id: string, cents: number, scope: Penalty["scope"] = "einer"): Penalty => ({ id, name: id, cents, active: 1, scope });
+const pen = (id: string, cents: number, scope: Penalty["scope"] = "einer"): Penalty => ({ id, name: id, cents, active: 1, scope, slip: 0 });
 
 test("Kranz zahlen die anderen, alle Neune zahlen alle, Königspartie doppelt", () => {
   const base = { who: ["a"], present: ["a", "b", "c"], penalties: [pen("gosse", 50), pen("kranz", 500, "andere"), pen("neun", 500, "alle")], eventId: "1", date: "2026-01-10", batch: "x" };
@@ -53,13 +53,20 @@ test("Kranz zahlen die anderen, alle Neune zahlen alle, Königspartie doppelt", 
   expect(specials([m("a"), m("b")], both.map((x) => ({ ...x, created_by: "a" }))).map((b) => [b.id, b.value])).toEqual([["a", 2], ["b", 2]]);
 });
 
-test("Abrechnung: Beitrag für alle, Durchschnitt der Anwesenden für Fehlende", () => {
+test("Abrechnung: Beitrag einmal im Monat, Durchschnitt der Anwesenden für Fehlende", () => {
   const event = ev("1", "2026-01-10");
   const fines = [e("strafe", "a", 300, { event_id: "1" }), e("strafe", "b", 200, { event_id: "1" }), e("strafe", "a", 999, { event_id: "2" })];
-  const r = settle({ fines, present: ["a", "b"], absent: { c: "entschuldigt", d: "unentschuldigt", f: "befreit" }, dues: 2000, penalty: pen("fehlt", 2000), event, batch: "x" });
+  const r = settle({ entries: [...fines, e("beitrag", "b", 2000, { date: "2026-01-01" }), e("beitrag", "a", 2000, { date: "2025-12-31" })], present: ["a", "b"], absent: { c: "entschuldigt", d: pen("fehlt", 2000), f: "befreit" }, dues: 2000, event, batch: "x" });
   expect(r.average).toBe(250);
   const by = (id: string) => r.entries.filter((x) => x.member_id === id).reduce((n, x) => n + x.cents, 0);
-  expect(["a", "b", "c", "d", "f"].map(by)).toEqual([2000, 2000, 2250, 4250, 0]);
+  expect(["a", "b", "c", "d", "f"].map(by)).toEqual([2000, 0, 2250, 4250, 2000]);
+});
+
+test("Zettel: feste Reihenfolge, sonst alle Einzelstrafen", () => {
+  const p = (id: string, slip: number, x = {}) => ({ ...pen(id, 100), id, slip, ...x });
+  expect(slipRows([p("a", 2), p("b", 0), p("c", 1), p("d", 3, { active: 0 })]).map((x) => x.id)).toEqual(["c", "a"]);
+  expect(slipRows([p("a", 0), p("b", 0, { scope: "alle" })]).map((x) => x.id)).toEqual(["a"]);
+  expect(slipColumns([m("a"), m("b", { slip: 2 }), m("c", { slip: 1 })]).map((x) => x.id)).toEqual(["c", "b", "a"]);
 });
 
 test("Kassenverlauf summiert nur echtes Geld", () => {

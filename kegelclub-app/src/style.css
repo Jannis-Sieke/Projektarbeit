@@ -157,7 +157,7 @@ legend, .field > span:not(.sr) { padding: 0; margin-bottom: 6px; font-weight: 60
 .fines button { flex: 1; min-height: 62px; display: grid; align-content: center; padding: 8px 12px; border: 0; background: none; text-align: start; line-height: 1.25; font-weight: 500 }
 .fines button:focus-visible { outline-offset: -3px }
 .fines .minus { flex: none; min-width: 50px; justify-items: center; border-inline-start: 1px solid var(--line); border-radius: 0; font-weight: 600; padding: 4px }
-.submit { position: sticky; bottom: 0; display: flex; gap: 10px; padding: 10px 0; background: var(--card) }
+.submit { z-index: 1; position: sticky; bottom: 0; display: flex; gap: 10px; padding: 10px 0; background: var(--card) }
 .submit .primary { flex: 1; min-height: 50px }
 .done { min-height: 1.5em; font-weight: 600 }
 .warn { color: var(--red); font-weight: 600 } .stale { padding: 10px max(16px, 4vw) }
@@ -228,3 +228,16 @@ select { appearance: none; padding-right: 34px; background-image: url("data:imag
 .players select { padding-right: 24px; background-position: right 8px center; font-size: 15px }
 .grid > section > .link:last-child { margin-bottom: -12px }
 .sheet header .icon { margin-right: -12px }
+
+/* Strafenzettel: Namen und Strafen bleiben beim Scrollen stehen */
+.slip { isolation: isolate; max-height: 52dvh; overflow: auto; overscroll-behavior: contain; border: 1px solid var(--line); border-radius: 10px }
+.slip table { border-collapse: separate; border-spacing: 0; font-size: 14px; font-variant-numeric: tabular-nums }
+.slip th, .slip td { border-bottom: 1px solid var(--line); background: var(--card) } .slip tbody tr:nth-child(even) > * { background: #1b1f1a }
+.slip tr > :first-child { position: sticky; left: 0; z-index: 1; min-width: 138px; width: 260px; padding: 5px 10px; text-align: start; font-weight: 500; line-height: 1.2; border-inline-end: 1px solid var(--edge) }
+.slip th small { display: block; font-size: 12px }
+.slip thead th { position: sticky; top: 0; z-index: 2 } .slip thead th:first-child { z-index: 3 } .slip tfoot > tr > * { position: sticky; bottom: 0; z-index: 2; background: var(--soft) } .slip tfoot th:first-child { z-index: 3 }
+.slip thead button { width: 100%; min-width: 60px; min-height: 46px; padding: 2px 4px; border: 0; border-radius: 0; font-size: 13px; line-height: 1.15 } .slip thead [aria-pressed="true"] { color: var(--red) } .slip thead small { color: inherit }
+.slip td { padding: 0; text-align: center; border-inline-end: 1px solid var(--line) } .slip tfoot td { padding: 10px 2px; font-size: 13px }
+.slip input { width: 100%; min-width: 60px; min-height: 42px; padding: 0 2px; border: 0; border-radius: 0; background: none; text-align: center; font-size: 16px; font-weight: 600 } .slip input:focus { outline: 2px solid var(--link); outline-offset: -2px } .slip [aria-invalid="true"] { color: var(--red) }
+.slip .gone input { opacity: .45; background: #0006 }
+@media (min-width: 640px) { dialog.wide { width: min(1160px, calc(100vw - 40px)) } .wide .slip { max-height: 62dvh } }

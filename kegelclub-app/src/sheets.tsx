@@ -1,9 +1,10 @@
 import { useMemo, useState } from "react";
-import { balances, byPenalty, euro, fineEntries, parseEuro, pastEvenings, penaltiesIn, present, today } from "../shared/logic.ts";
+import { balances, byPenalty, euro, fineEntries, parseEuro, pastEvenings, penaltiesIn, present, today, hasDues } from "../shared/logic.ts";
 import type { Entry, EntryKind, EventKind, Penalty, Scope } from "../shared/types.ts";
 import { call } from "./api.ts";
 import { Columns } from "./charts.tsx";
 import { DevSheet } from "./dev.tsx";
+import { SlipSheet } from "./slip.tsx";
 import { SettleSheet } from "./settle.tsx";
 import { Badges, Bars, Choice, Dialog, Field, Form, MemberPicker, dayParts, dayShort, monthName, useClub, type Sheet } from "./ui.tsx";
 
@@ -109,7 +110,7 @@ function BookingSheet({ memberId, kind: first = "zahlung", onClose }: { memberId
   const cents = parseEuro(amount);
   const month = date ? monthName(date) : "";
   const fallback = kind === "zahlung" ? "Zahlung" : kind === "beitrag" ? `Beitrag ${month}` : "";
-  const twice = kind === "beitrag" ? who.filter((id) => s.entries.some((e) => e.kind === "beitrag" && e.member_id === id && e.date.slice(0, 7) === date.slice(0, 7))) : [];
+  const twice = kind === "beitrag" ? who.filter((id) => hasDues(s.entries, id, date)) : [];
 
   const change = (k: EntryKind) => { setKind(k); if (!touched) setAmount(preset(k, who[0])); };
   const pick = (ids: string[]) => { setWho(ids); if (!touched && kind === "zahlung") setAmount(ids.length === 1 ? preset(kind, ids[0]) : ""); };
@@ -221,11 +222,11 @@ function EditMemberSheet({ id, onClose }: { id?: string; onClose: () => void }) 
   const { s, me, save } = useClub();
   const [key] = useState(() => id ?? crypto.randomUUID());
   const old = s.members.find((m) => m.id === key);
-  const [f, set] = useState(() => old ?? { id: key, name: "", real_name: "", active: 1, joined: today() });
+  const [f, set] = useState(() => old ?? { id: key, name: "", real_name: "", active: 1, joined: today(), slip: 0 });
   const [invite, setInvite] = useState("");
   const [copied, setCopied] = useState(false);
   const [error, setError] = useState("");
-  const store = (active: number, msg: string) => save("PUT", `members/${key}`, { name: f.name, real_name: f.real_name, joined: f.joined, active }, msg);
+  const store = (active: number, msg: string) => save("PUT", `members/${key}`, { name: f.name, real_name: f.real_name, joined: f.joined, slip: f.slip, active }, msg);
   const newCode = async () => {
     try { setInvite((await call("POST", `members/${key}/code`, {})).code); setCopied(false); setError(""); }
     catch (e) { setError((e as Error).message); }
@@ -238,6 +239,7 @@ function EditMemberSheet({ id, onClose }: { id?: string; onClose: () => void }) 
         <Field label="Clubname"><input id="mem-name" maxLength={40} value={f.name} onChange={(e) => set({ ...f, name: e.target.value })} /></Field>
         <Field label="Vor- und Nachname"><input id="mem-real" maxLength={60} value={f.real_name} onChange={(e) => set({ ...f, real_name: e.target.value })} /></Field>
         <p className="hint">Status und Rechte legt nur der Entwickler fest.</p>
+        <Field label="Spalte auf dem Strafenzettel" hint="Leer: steht hinter den anderen."><input id="mem-slip" inputMode="numeric" maxLength={3} value={f.slip || ""} onChange={(e) => set({ ...f, slip: Number(e.target.value.replace(/\D/g, "")) })} /></Field>
         <Field label="Dabei seit"><input id="mem-joined" type="date" value={f.joined} onChange={(e) => set({ ...f, joined: e.target.value })} /></Field>
       </Form>
       {old && !!old.active && <>
@@ -263,14 +265,16 @@ function PenaltySheet({ id, onClose }: { id?: string; onClose: () => void }) {
   const [name, setName] = useState(old?.name ?? "");
   const [amount, setAmount] = useState(old ? plain(old.cents) : "");
   const [scope, setScope] = useState<Scope>(old?.scope ?? "einer");
+  const [slip, setSlip] = useState(old?.slip ?? 0);
   const cents = parseEuro(amount);
-  const send = async (active: number, msg: string) => { if (await save("PUT", `penalties/${key}`, { name, cents, active, scope }, msg)) onClose(); };
+  const send = async (active: number, msg: string) => { if (await save("PUT", `penalties/${key}`, { name, cents, active, scope, slip }, msg)) onClose(); };
   return (
     <Dialog title={old ? "Strafe bearbeiten" : "Neue Strafe"} onClose={onClose}>
       <Form onSubmit={() => send(1, "Strafe gespeichert")} label="Speichern" disabled={!name.trim() || !cents}
         extra={old && <button type="button" onClick={() => send(old.active ? 0 : 1, old.active ? "Strafe aus dem Katalog genommen" : "Strafe ist wieder im Katalog")} disabled={!name.trim() || !cents}>{old.active ? "Aus Katalog nehmen" : "Wieder aufnehmen"}</button>}>
         <Field label="Name"><input id="pen-name" maxLength={80} value={name} onChange={(e) => setName(e.target.value)} /></Field>
         <Field label="Betrag in Euro" hint="Schon eingetragene Strafen behalten ihren alten Betrag."><input id="pen-amount" inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value)} placeholder="0,50" /></Field>
+        <Field label="Zeile auf dem Strafenzettel" hint="Leer: steht nicht auf dem Zettel."><input id="pen-slip" inputMode="numeric" maxLength={3} value={slip || ""} onChange={(e) => setSlip(Number(e.target.value.replace(/\D/g, "")))} /></Field>
         <fieldset><legend>Wer zahlt?</legend><Choice label="Wer zahlt" value={scope} options={[["einer", "Wer es war"], ["andere", "Alle anderen"], ["alle", "Alle"]]} onChange={setScope} /></fieldset>
       </Form>
     </Dialog>
@@ -302,6 +306,7 @@ export function Sheets({ sheet, onClose }: { sheet: Sheet; onClose: () => void }
     case "event": return <EventSheet id={sheet.id} onClose={onClose} />;
     case "editMember": return <EditMemberSheet id={sheet.id} onClose={onClose} />;
     case "penalty": return <PenaltySheet id={sheet.id} onClose={onClose} />;
+    case "slip": return <SlipSheet eventId={sheet.eventId} onClose={onClose} />;
     case "settle": return <SettleSheet eventId={sheet.eventId} onClose={onClose} />;
     case "dev": return <DevSheet onClose={onClose} />;
     case "club": return <ClubSheet onClose={onClose} />;

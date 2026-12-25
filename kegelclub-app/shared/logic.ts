@@ -77,8 +77,15 @@ export function byMonth(fines: Entry[], year: string): number[] {
 export const pastEvenings = (events: ClubEvent[], year: string, now = today()) =>
   events.filter((e) => e.kind === "kegeln" && !e.cancelled && e.starts_at.startsWith(year) && e.starts_at.slice(0, 10) <= now);
 
+/** Abende, für die eine Teilnahme eingetragen ist. Aus der alten Tabelle übernommene haben keine. */
+export const tracked = (evenings: ClubEvent[], rsvps: Rsvp[]) => {
+  const known = new Set(rsvps.map((r) => r.event_id));
+  return evenings.filter((e) => known.has(e.id));
+};
+
 /** Teilnahmequote in Prozent, gezählt ab Eintritt. Grundlage sind die Zusagen. */
-export function attendance(members: Member[], evenings: ClubEvent[], rsvps: Rsvp[]): (Bar & { was: number; of: number })[] {
+export function attendance(members: Member[], all: ClubEvent[], rsvps: Rsvp[]): (Bar & { was: number; of: number })[] {
+  const evenings = tracked(all, rsvps);
   const yes = new Set(rsvps.filter((r) => r.status === "ja").map((r) => `${r.event_id}|${r.member_id}`));
   return members
     .filter((m) => m.active)
@@ -108,6 +115,14 @@ export function present(s: State, eventId: string): string[] {
   return yes.length ? yes : active;
 }
 
+/** Zeilen und Spalten wie auf dem Papierzettel. Ohne hinterlegten Zettel alle Strafen, die einer allein zahlt. */
+export const slipRows = (penalties: Penalty[]) => {
+  const on = penalties.filter((p) => p.active), fixed = on.filter((p) => p.slip).sort((a, b) => a.slip - b.slip);
+  return fixed.length ? fixed : on.filter((p) => p.scope === "einer").sort((a, b) => a.cents - b.cents || a.name.localeCompare(b.name, "de"));
+};
+export const slipColumns = (members: Member[]) =>
+  members.filter((m) => m.active).sort((a, b) => (a.slip || 999) - (b.slip || 999) || a.name.localeCompare(b.name, "de"));
+
 export type NewEntry = Omit<Entry, "created_by">;
 
 /** Baut die Buchungen für Strafen, auch wenn andere als der Verursacher zahlen. */
@@ -130,26 +145,37 @@ export function fineEntries(o: {
   return out;
 }
 
-export type Absence = "entschuldigt" | "unentschuldigt" | "befreit";
+const AVERAGE = "Durchschnitt (gefehlt)";
+/** Ob der Monatsbeitrag für den Monat eines Datums schon gebucht ist. */
+export const hasDues = (entries: Entry[], member: string, date: string) =>
+  entries.some((e) => e.kind === "beitrag" && e.member_id === member && e.label !== AVERAGE && e.date.slice(0, 7) === date.slice(0, 7));
+
+/** Offener Kegelabend: noch nicht abgerechnet, und es gibt etwas zu buchen. */
+export const needsSettle = (s: State, ev: ClubEvent) =>
+  !ev.cancelled && ev.kind === "kegeln" && !s.entries.some((e) => e.kind === "beitrag" && e.event_id === ev.id)
+  && s.members.some((m) => m.active && (!hasDues(s.entries, m.id, ev.starts_at) || !s.rsvps.some((r) => r.event_id === ev.id && r.member_id === m.id && r.status === "ja")));
+
+/** Entschuldigt gefehlt, als Notfall befreit, oder mit einer Strafe wie "Unnötiges Abmelden". */
+export type Absence = "entschuldigt" | "befreit" | Penalty;
 
 /**
- * Rechnet einen Kegelabend ab: Beitrag für alle, und wer fehlt, zahlt zusätzlich
- * den Durchschnitt der Strafen der Anwesenden. Befreite zahlen nichts.
+ * Rechnet einen Kegelabend ab. Der Beitrag gilt je Monat: Er wird nur gebucht, wenn er noch fehlt.
+ * Wer nicht da war, zahlt außerdem den Durchschnitt der Strafen der Anwesenden.
  */
-export function settle(o: { fines: Entry[]; present: string[]; absent: Record<string, Absence>; dues: number; penalty?: Penalty; event: ClubEvent; batch: string }) {
-  const here = new Set(o.present);
-  const total = sum(o.fines.filter((e) => e.kind === "strafe" && e.event_id === o.event.id && here.has(e.member_id!) && e.penalty_id !== o.penalty?.id));
+export function settle(o: { entries: Entry[]; present: string[]; absent: Record<string, Absence>; dues: number; event: ClubEvent; batch: string }) {
+  const here = new Set(o.present), date = o.event.starts_at.slice(0, 10);
+  const month = new Intl.DateTimeFormat("de-DE", { month: "long", year: "numeric", timeZone: "UTC" }).format(new Date(`${date}T12:00:00Z`));
+  const total = sum(o.entries.filter((e) => e.kind === "strafe" && e.event_id === o.event.id && here.has(e.member_id!)));
   const average = o.present.length ? Math.round(total / o.present.length) : 0;
   const entries: NewEntry[] = [];
   const add = (kind: Entry["kind"], member_id: string, label: string, cents: number, penalty_id: string | null = null) => {
-    if (cents > 0) entries.push({ id: `${o.batch}-${entries.length}`, kind, member_id, event_id: o.event.id, penalty_id, label, qty: 1, cents, date: o.event.starts_at.slice(0, 10), cause_id: null, group_id: null });
+    if (cents > 0) entries.push({ id: `${o.batch}-${entries.length}`, kind, member_id, event_id: o.event.id, penalty_id, label, qty: 1, cents, date, cause_id: null, group_id: null });
   };
-  for (const id of o.present) add("beitrag", id, "Beitrag Kegelabend", o.dues);
+  for (const id of [...o.present, ...Object.keys(o.absent)]) if (!hasDues(o.entries, id, date)) add("beitrag", id, `Beitrag ${month}`, o.dues);
   for (const [id, how] of Object.entries(o.absent)) {
     if (how === "befreit") continue;
-    add("beitrag", id, "Beitrag Kegelabend", o.dues);
-    add("beitrag", id, "Durchschnitt (gefehlt)", average);
-    if (how === "unentschuldigt" && o.penalty) add("strafe", id, o.penalty.name, o.penalty.cents, o.penalty.id);
+    add("beitrag", id, AVERAGE, average);
+    if (how !== "entschuldigt") add("strafe", id, how.name, how.cents, how.id);
   }
   return { average, entries };
 }

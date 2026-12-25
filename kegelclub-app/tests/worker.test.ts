@@ -11,7 +11,7 @@ beforeAll(async () => {
   const proxy = await getPlatformProxy<Env>({ persist: false });
   env = { DB: proxy.env.DB, SETUP_KEY: "geheim" };
   dispose = proxy.dispose;
-  const sql = ["0001_start", "0002_entwickler_status", "0003_buergerlicher_name", "0004_mehrere_status"].map((f) => readFileSync(`migrations/${f}.sql`, "utf8")).join("\n").replace(/^\s*--.*$/gm, "");
+  const sql = ["0001_start", "0002_entwickler_status", "0003_buergerlicher_name", "0004_mehrere_status", "0005_strafenzettel"].map((f) => readFileSync(`migrations/${f}.sql`, "utf8")).join("\n").replace(/^\s*--.*$/gm, "");
   await env.DB.batch(sql.split(";").filter((s) => s.trim()).map((s) => env.DB.prepare(s)));
 });
 afterAll(() => dispose());
@@ -23,7 +23,7 @@ async function call(cookie: string, method: string, path: string, body?: unknown
   return { status: res.status, cookie: res.headers.get("set-cookie")?.split(";")[0] ?? "", data: (await res.json()) as any };
 }
 const state = async (c: string) => (await call(c, "GET", "state")).data as State;
-const member = (name: string, active = 1) => ({ name, real_name: `${name} Muster`, active, joined: "2026-01-01" });
+const member = (name: string, active = 1) => ({ name, real_name: `${name} Muster`, active, joined: "2026-01-01", slip: 0 });
 const fine = (id: string, x = {}) => ({ id, kind: "strafe", member_id: "bernd", event_id: null, penalty_id: null, label: "Pudel", qty: 1, cents: 50, date: "2026-03-01", ...x });
 let admin = "", writer = "", bernd = "";
 
@@ -55,7 +55,7 @@ test("Einladungscode meldet an, neuer Code sperrt alte Geräte", async () => {
 test("Mitglieder lesen nur, Pflege bucht, Admin verwaltet", async () => {
   expect((await call(bernd, "POST", "entries", { entries: [fine("x")] })).status).toBe(403);
   expect((await call(bernd, "PUT", "entries/x", { voided: true })).status).toBe(403);
-  expect((await call(bernd, "PUT", "penalties/p", { name: "P", cents: 5, active: 1, scope: "einer" })).status).toBe(403);
+  expect((await call(bernd, "PUT", "penalties/p", { name: "P", cents: 5, active: 1, scope: "einer", slip: 0 })).status).toBe(403);
   expect((await call(writer, "PUT", "members/bernd", member("Bernd"))).status).toBe(403);
   expect((await call(writer, "POST", "members/bernd/code", {})).status).toBe(403);
   expect((await call(writer, "PUT", "club", { name: "X", dues_cents: 1 })).status).toBe(403);
@@ -130,8 +130,8 @@ test("Entwicklerbereich: nur Besitzer, nur mit Passwort, Sperre nach fünf Fehlv
 test("Import legt Clubdaten an, ist wiederholbar und lässt den Besitzer bestehen", async () => {
   const file = {
     name: "Importclub", dues_cents: 2000, info: "Beginn: 16 Uhr", events: [{ id: "k1", title: "Kegelabend", kind: "kegeln", starts_at: "2030-01-05T16:00" }], statuses: [{ id: "s1", name: "Architekt", color: 2 }],
-    penalties: [{ id: "p1", name: "Kranz", cents: 500, scope: "andere" }],
-    members: [{ id: "x1", name: "Ich", real_name: "Ich Selbst", role: "admin", status_ids: ["s1"], joined: "2024-10-01", owner: true }, { id: "x2", name: "Gerd", real_name: "Gerd Muster", role: "mitglied", status_ids: ["s1"], joined: "2024-10-01" }],
+    penalties: [{ id: "p1", name: "Kranz", cents: 500, scope: "andere", slip: 3 }],
+    members: [{ id: "x1", name: "Ich", real_name: "Ich Selbst", role: "admin", status_ids: ["s1"], joined: "2024-10-01", slip: 2, owner: true }, { id: "x2", name: "Gerd", real_name: "Gerd Muster", role: "mitglied", status_ids: ["s1"], joined: "2024-10-01", slip: 1 }],
   };
   for (let i = 0; i < 2; i++) expect((await call(admin, "POST", "import", file)).status).toBe(200);
   const s = await state(admin);
@@ -140,6 +140,13 @@ test("Import legt Clubdaten an, ist wiederholbar und lässt den Besitzer bestehe
   expect(s.events.filter((e) => e.id === "k1")).toEqual([{ id: "k1", title: "Kegelabend", kind: "kegeln", starts_at: "2030-01-05T16:00", place: "", note: "", cancelled: 0 }]);
   const { events: _, ...old } = file;
   expect((await call(admin, "POST", "import", old)).status).toBe(200);
+  // Eine Datei darf auch nur Buchungen enthalten, zum Beispiel aus einer alten Tabelle.
+  const booking = { kind: "strafe", event_id: "k1", label: "Alt", qty: 1, cents: 590, date: "2030-01-05" };
+  const history = { entries: [{ ...booking, id: "h1", member_id: "owner" }, { ...booking, id: "h2", member_id: "x2" }] };
+  for (let i = 0; i < 2; i++) expect((await call(admin, "POST", "import", history)).status).toBe(200);
+  expect((await state(admin)).entries.filter((e) => e.label === "Alt").map((e) => e.member_id).sort()).toEqual([s.me, "x2"].sort());
+  expect((await call(admin, "POST", "import", {})).status).toBe(400);
+  expect((await state(admin)).club.name).toBe("Importclub");
   expect(s.members.map((m) => m.id)).toContain("x2");
   expect(s.members.map((m) => m.id)).not.toContain("x1");
   expect((await call(writer, "POST", "import", file)).status).toBe(403);

@@ -11,6 +11,7 @@ export type Sheet =
   | { type: "editMember"; id?: string }
   | { type: "penalty"; id?: string }
   | { type: "settle"; eventId: string }
+  | { type: "slip"; eventId: string }
   | { type: "dev" }
   | { type: "club" };
 
@@ -31,11 +32,11 @@ export const dayShort = (d: string) => df({ day: "2-digit", month: "2-digit", ye
 export const monthName = (d: string) => df({ month: "long", year: "numeric" }).format(asDate(d));
 export const dayParts = (d: string) => ({ day: df({ day: "numeric" }).format(asDate(d)), month: df({ month: "short" }).format(asDate(d)) });
 
-export function Dialog({ title, onClose, children }: { title: string; onClose: () => void; children: ReactNode }) {
+export function Dialog({ title, wide, onClose, children }: { title: string; wide?: boolean; onClose: () => void; children: ReactNode }) {
   const ref = useRef<HTMLDialogElement>(null);
   useEffect(() => { if (!ref.current!.open) ref.current!.showModal(); }, []);
   return (
-    <dialog ref={ref} onClose={onClose} onClick={(e) => e.target === ref.current && ref.current.close()} aria-label={title}>
+    <dialog ref={ref} className={wide ? "wide" : undefined} onClose={onClose} onClick={(e) => e.target === ref.current && ref.current.close()} aria-label={title}>
       <div className="sheet">
         <header><h2>{title}</h2><button type="button" className="icon" aria-label="Schließen" onClick={() => ref.current!.close()}><Icon d="M6 6l12 12M18 6L6 18" /></button></header>
         {children}
