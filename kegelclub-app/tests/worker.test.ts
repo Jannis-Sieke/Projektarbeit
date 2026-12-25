@@ -129,7 +129,7 @@ test("Entwicklerbereich: nur Besitzer, nur mit Passwort, Sperre nach fünf Fehlv
 
 test("Import legt Clubdaten an, ist wiederholbar und lässt den Besitzer bestehen", async () => {
   const file = {
-    name: "Importclub", dues_cents: 2000, info: "Beginn: 16 Uhr", events: [{ id: "k1", title: "Kegelabend", kind: "kegeln", starts_at: "2030-01-05T16:00" }], statuses: [{ id: "s1", name: "Architekt", color: 2 }],
+    name: "Importclub", paypal: "Importiert", dues_cents: 2000, info: "Beginn: 16 Uhr", events: [{ id: "k1", title: "Kegelabend", kind: "kegeln", starts_at: "2030-01-05T16:00" }], statuses: [{ id: "s1", name: "Architekt", color: 2 }],
     penalties: [{ id: "p1", name: "Kranz", cents: 500, scope: "andere", slip: 3 }],
     members: [{ id: "x1", name: "Ich", real_name: "Ich Selbst", role: "admin", status_ids: ["s1"], joined: "2024-10-01", slip: 2, owner: true }, { id: "x2", name: "Gerd", real_name: "Gerd Muster", role: "mitglied", status_ids: ["s1"], joined: "2024-10-01", slip: 1, birthday: "2001-05-06", email: "gerd@club.test" }],
   };
@@ -256,9 +256,10 @@ test("Strafen trägt nur ein, wer den passenden Status hat, und den vergibt nur 
 
 test("Den PayPal-Empfänger ändert nur der Besitzer bei offenem Entwicklerbereich", async () => {
   const put = async (c: string, paypal: string) => (await call(c, "PUT", "paypal", { paypal })).status;
-  expect((await state(bernd)).club.paypal).toBe("");
+  expect((await state(bernd)).club.paypal).toBe("Importiert");
   await env.DB.exec("UPDATE members SET role = 'admin' WHERE id = 'kasse'");
   expect([await put(bernd, "Fremd"), await put(writer, "Fremd"), await put(admin, "https://boese.example/x"), await put(admin, "https://paypal.me/KegelClub1")]).toEqual([403, 403, 400, 200]);
+  await call(admin, "POST", "import", { entries: [fine("pp1")], paypal: "Fremd" });
   await call(admin, "POST", "devclose", {});
   expect(await put(admin, "Fremd")).toBe(403);
   await call(admin, "PUT", "club", { name: "Test", dues_cents: 1000, info: "", paypal: "Fremd" });

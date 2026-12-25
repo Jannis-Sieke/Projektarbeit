@@ -122,7 +122,7 @@ export function DevSheet({ onClose }: { onClose: () => void }) {
         <button type="button" className="wide" onClick={() => setEdit("")}>Neuer Status</button>
       </>)}
       {part === "system" && <>
-        <h3>PayPal</h3><PayPal />
+        <h3>PayPal</h3><PayPal key={s.club.paypal} />
         <h3>Clubdaten importieren</h3><Import />
         <h3>Passwort ändern</h3><NewPassword label="Passwort ändern" onDone={reload} />
         <button type="button" className="wide" onClick={async () => { await save("POST", "devclose", {}, "Entwicklerbereich gesperrt"); }}>Jetzt sperren</button>

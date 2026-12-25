@@ -2,7 +2,7 @@ import { ApiError, type Call } from "./api.ts";
 import { balances, fineEntries, paypalName, rightsByName, settle, today, type NewEntry } from "../shared/logic.ts";
 import type { Entry, Member, Penalty, State, Status } from "../shared/types.ts";
 
-interface ClubFile { events?: { starts_at: string }[]; name: string; info: string; dues_cents: number; statuses: Status[]; penalties: Penalty[]; members: (Omit<Member, "photo" | "claimed"> & { owner?: boolean })[] }
+interface ClubFile { paypal?: string; events?: { starts_at: string }[]; name: string; info: string; dues_cents: number; statuses: Status[]; penalties: Penalty[]; members: (Omit<Member, "photo" | "claimed"> & { owner?: boolean })[] }
 
 // Ohne lokale Clubdatei zeigt der Entwurf erfundene Personen.
 const sample: ClubFile = {
@@ -24,7 +24,7 @@ const owner = club.members.find((m) => m.owner)!.id;
 function build(): State {
   const members = club.members.map(({ owner: _, ...m }) => ({ ...m, birthday: m.birthday ?? "", email: "", photo: "", claimed: 1, active: 1 })).sort((a, b) => a.name.localeCompare(b.name, "de"));
   const penalties = club.penalties.map((p) => ({ ...p, active: 1 }));
-  const s: State = { me: "", dev: "neu", club: { name: club.name, dues_cents: club.dues_cents, owner_id: owner, info: club.info, paypal: "Beispiel", join: 0 }, statuses: club.statuses.map((x) => ({ ...x, ...rightsByName(x.name) })), members, penalties, events: [], rsvps: [], entries: [], payments: [] };
+  const s: State = { me: "", dev: "neu", club: { name: club.name, dues_cents: club.dues_cents, owner_id: owner, info: club.info, paypal: club.paypal ?? "Beispiel", join: 0 }, statuses: club.statuses.map((x) => ({ ...x, ...rightsByName(x.name) })), members, penalties, events: [], rsvps: [], entries: [], payments: [] };
   let n = 0;
   const luck = members.map(() => 0.5 + rnd() * 1.3);
   const book = (list: NewEntry[]) => s.entries.push(...list.map((e) => ({ ...e, id: `e${n++}`, created_by: owner })));

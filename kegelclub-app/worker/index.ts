@@ -434,6 +434,8 @@ async function handle(req: Request, env: Env): Promise<Response> {
     case "POST import": {
       // Clubdaten aus einer Datei. Vorhandenes bleibt unverändert, ein zweiter Import schadet nicht.
       dev();
+      const paypal = b.paypal === undefined ? "" : paypalName(str(b, "paypal", 200));
+      if (paypal === null) throw new Fail(400, "Das ist kein PayPal.Me-Link.");
       const list = (key: string) => {
         const v = b[key] ?? [];
         if (!Array.isArray(v) || v.length > 2000 || v.some((x) => !x || typeof x !== "object")) throw new Fail(400, `In der Datei fehlt: ${key}`);
@@ -452,6 +454,8 @@ async function handle(req: Request, env: Env): Promise<Response> {
       const mine = members.find((m) => m.owner);
       await db.batch([
         ...(b.name === undefined ? [] : [db.prepare("UPDATE club SET name = ?, dues_cents = ?, info = ?").bind(str(b, "name"), int(b, "dues_cents", 0, 1_000_000), str(b, "info", 4000, true))]),
+        // Einen schon hinterlegten Empfänger ersetzt der Import nie. Das geht nur von Hand.
+        ...(paypal ? [db.prepare("UPDATE club SET paypal = ? WHERE paypal = ''").bind(paypal)] : []),
         db.prepare("INSERT INTO statuses (id, name, color, fines, cash) SELECT value ->> 'id', value ->> 'name', value ->> 'color', value ->> 'fines', value ->> 'cash' FROM json_each(?) WHERE true ON CONFLICT DO NOTHING").bind(JSON.stringify(statuses)),
         db.prepare("INSERT INTO penalties (id, name, cents, scope, slip) SELECT value ->> 'id', value ->> 'name', value ->> 'cents', value ->> 'scope', value ->> 'slip' FROM json_each(?) WHERE true ON CONFLICT DO NOTHING").bind(JSON.stringify(penalties)),
         db.prepare("INSERT INTO members (id, name, real_name, role, joined, slip, birthday, email) SELECT value ->> 'id', value ->> 'name', value ->> 'real_name', value ->> 'role', value ->> 'joined', value ->> 'slip', value ->> 'birthday', value ->> 'email' FROM json_each(?) WHERE true ON CONFLICT DO NOTHING")
