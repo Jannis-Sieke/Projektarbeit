@@ -108,10 +108,9 @@ export function MemberPicker({ picked, onChange, present, legend = "Wer?" }: { p
   );
 }
 
-export function Bars({ bars, format, onPick, detail, stacked }: {
-  bars: Bar[]; format: (n: number) => string; onPick?: (id: string) => void; detail?: (b: Bar) => string; /** Balken unter dem Text, für lange Namen. */ stacked?: boolean;
+export function Bars({ bars, max = Math.max(1, ...bars.map((b) => b.value)), format, onPick, detail, stacked }: {
+  bars: Bar[]; /** Wert eines vollen Balkens. */ max?: number; format: (n: number) => string; onPick?: (id: string) => void; detail?: (b: Bar) => string; /** Balken unter dem Text, für lange Namen. */ stacked?: boolean;
 }) {
-  const max = Math.max(1, ...bars.map((b) => b.value));
   return (
     <ul className={stacked ? "bars stacked" : "bars"}>
       {bars.map((b) => {

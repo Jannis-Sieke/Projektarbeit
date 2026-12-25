@@ -241,3 +241,62 @@ select { appearance: none; padding-right: 34px; background-image: url("data:imag
 .slip input { width: 100%; min-width: 60px; min-height: 42px; padding: 0 2px; border: 0; border-radius: 0; background: none; text-align: center; font-size: 16px; font-weight: 600 } .slip input:focus { outline: 2px solid var(--link); outline-offset: -2px } .slip [aria-invalid="true"] { color: var(--red) }
 .slip .gone input { opacity: .45; background: #0006 }
 @media (min-width: 640px) { dialog.wide { width: min(1160px, calc(100vw - 40px)) } .wide .slip { max-height: 62dvh } }
+
+/* Lebendiges: Kürzel, Kegel, Treppchen */
+.avatar { flex: none; display: inline-grid; place-items: center; width: 34px; height: 34px; border-radius: 50%; background: oklch(.43 .075 var(--h)); color: oklch(.95 .03 var(--h)) !important; font-size: 13px; font-weight: 650; letter-spacing: .01em; line-height: 1 }
+.avatar.big { width: 48px; height: 48px; font-size: 17px }
+.faces { display: inline-flex } .faces .avatar { box-shadow: 0 0 0 2px var(--card) } .faces .avatar + .avatar { margin-inline-start: -5px }
+.rows li > button:first-child .names { flex: 1 0 104px }
+.with { display: flex !important; align-items: center; gap: 12px !important }
+.titles .faces { display: flex; margin: 8px 0 6px }
+
+main[data-tab="kasse"] { --accent: #86c08a } main[data-tab="termine"] { --accent: #dfa55c }
+.tiles > * { position: relative } .tiles .ico { color: var(--accent, var(--cream)) }
+.art { position: absolute; top: 14px; right: 14px; height: 32px; display: flex; align-items: center }
+.mini { width: 60px; height: 30px } span.mini { display: flex; align-items: end; gap: 2px } .mini i { flex: 1; border-radius: 1px 1px 0 0; background: var(--bar) }
+.mini path { fill: none; stroke: var(--bar); stroke-width: 2; stroke-linejoin: round; stroke-linecap: round }
+
+.grid > .hero { background: #1c3a26; border-color: #31573c }
+.hero .when { display: grid; gap: 2px } .hero .when strong { font-size: clamp(32px, 10vw, 44px); line-height: 1.05; font-weight: 650; letter-spacing: -.03em } .hero .when span { color: #c3d3c3; font-size: 15px }
+.hero .seg { background: #10251a } .hero .seg button { color: #c3d3c3 } .hero .seg button[aria-pressed="true"] { background: var(--cream); color: #15130c }
+.pins { display: flex; align-items: end; justify-content: space-between; max-width: 460px; padding: 4px 2px 0; border-bottom: 2px solid #ffffff2b }
+.pins span { flex: 0 1 24px } .pins svg, .throw svg { display: block; width: 100% }
+.pins path, .throw path { fill: #ffffff24; transition: fill .3s } .ring { fill: none !important; stroke: none; stroke-width: 1.8 }
+.pins .up path, .throw path { fill: var(--cream) } .pins .up .ring, .throw .ring { stroke: #b0402f }
+
+.grid > .party { padding: 0; gap: 0 }
+.party a { display: flex; align-items: center; gap: 14px; padding: 12px clamp(16px, 2vw, 24px); color: var(--ink); text-decoration: none } .party a + a { border-top: 1px solid var(--line) }
+.party a > span:not(.avatar) { flex: 1; display: grid } .party .ico { width: 26px; color: #dfa55c }
+
+.podium { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; align-items: end; max-width: 520px }
+.podium .p1 { order: 2 } .podium .p2 { order: 1 } .podium .p3 { order: 3 }
+.podium button { width: 100%; display: grid; justify-items: center; gap: 2px; padding: 4px 0 0; border: 0; border-radius: 8px; line-height: 1.3 } .podium .num { font-size: 14px; color: var(--dim) }
+.podium .step { width: 100%; height: 48px; margin-top: 8px; padding-top: 6px; border-radius: 6px 6px 0 0; background: #6b4a2c; font-size: 22px; font-weight: 700; color: #f6ead0 }
+.podium .p1 .step { height: 92px; background: var(--cream); color: #15130c } .podium .p2 .step { height: 68px; background: #55564f }
+
+.throw { position: relative; display: flex; align-items: end; justify-content: end; gap: 5px; height: 50px; padding: 0 30px 0 6px; overflow: hidden; border-bottom: 2px solid var(--edge) }
+.throw span { width: 17px; transform-origin: 90% 100% } .throw .falls { rotate: 82deg; opacity: .3 }
+.ball { position: absolute; bottom: 0; left: 0; width: 20px; height: 20px; border-radius: 50%; background: radial-gradient(circle at 34% 32%, #0a0a0a 0 2px, #0000 2.500px), radial-gradient(circle at 56% 26%, #0a0a0a 0 2px, #0000 2.500px), #b0402f; opacity: 0 }
+
+@media (prefers-reduced-motion: no-preference) {
+  @keyframes rise { from { opacity: 0; translate: 0 10px } }
+  @keyframes grow-x { from { scale: 0 1 } }
+  @keyframes grow-y { from { scale: 1 0 } }
+  @keyframes reveal { from { clip-path: inset(-10px 100% -10px 0) } }
+  @keyframes stand { from { translate: 0 60%; opacity: 0 } 70% { translate: 0 -8% } }
+  @keyframes topple { from { rotate: 0deg; opacity: 1 } 60% { opacity: 1 } }
+  @keyframes roll { from { translate: -30px; rotate: 0deg; opacity: 1 } 80% { opacity: 1 } to { translate: min(520px, 86vw); rotate: 900deg; opacity: 0 } }
+  @keyframes gutter { from { translate: -30px 0; opacity: 1 } 55% { translate: 34vw 0; opacity: 1 } 75% { translate: 44vw 12px; opacity: 1 } to { translate: 60vw 26px; opacity: 0 } }
+  @keyframes wish { 50% { rotate: -8deg } }
+  main .stats, main .grid > *, main .tiles > * { animation: rise .32s cubic-bezier(.2, .8, .3, 1) backwards }
+  main .grid > * { animation-delay: .05s } main .tiles > * { animation-delay: .09s } main .tiles > :nth-child(n+3) { animation-delay: .13s } main .tiles > :nth-child(n+5) { animation-delay: .17s }
+  .track > i { transform-origin: left; animation: grow-x .6s cubic-bezier(.2, .8, .3, 1) backwards; transition: width .4s }
+  .columns i, .podium .step { transform-origin: bottom; animation: grow-y .5s cubic-bezier(.2, .8, .3, 1) backwards } .podium .p1 .step { animation-delay: .16s } .podium .p2 .step { animation-delay: .08s }
+  .podium .avatar { animation: rise .4s .2s backwards }
+  .plot svg, svg.mini { animation: reveal .9s ease-out backwards }
+  .pins .up { animation: stand .45s calc(.15s + var(--i) * 35ms) ease-out backwards }
+  .throw .falls { animation: topple .45s calc(.5s + var(--i) * 45ms) cubic-bezier(.4, 0, .7, 1) backwards } .ball { animation: roll 1.2s linear } .gutter .ball { animation: gutter 1.3s linear }
+  .party .ico { animation: wish .5s 2 .6s }
+  .tiles > *, button { transition: background .12s, border-color .12s, scale .12s } .tiles > :active, button.primary:active:not(:disabled), .chips button:active, .fines button:active { scale: .97 }
+  dialog[open] { animation: rise .25s cubic-bezier(.2, .8, .3, 1) } .toast { animation: rise .25s }
+}

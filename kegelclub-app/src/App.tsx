@@ -104,7 +104,7 @@ export function App() {
       <nav aria-label="Bereiche"><div className="brand"><Logo /></div>{tabs.map(([id, name, d]) => (
         <a key={id} href={`#${id}`} aria-current={tab === id ? "page" : undefined}><svg viewBox="0 0 24 24" aria-hidden="true"><path d={d} /></svg>{name}</a>
       ))}</nav>
-      <main>
+      <main key={`${tab}/${sub}`} data-tab={tab}>
         {failed && <p className="warn stale" role="alert">{failed}</p>}
         {tab === "start" && <Home sub={sub} />}
         {tab === "kasse" && <Money sub={sub} />}

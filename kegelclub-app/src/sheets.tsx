@@ -4,6 +4,7 @@ import type { Entry, EntryKind, EventKind, Penalty, Scope } from "../shared/type
 import { call } from "./api.ts";
 import { Columns } from "./charts.tsx";
 import { DevSheet } from "./dev.tsx";
+import { Avatar, Throw, pinsFor } from "./live.tsx";
 import { SlipSheet } from "./slip.tsx";
 import { SettleSheet } from "./settle.tsx";
 import { Badges, Bars, Choice, Dialog, Field, Form, MemberPicker, dayParts, dayShort, monthName, useClub, type Sheet } from "./ui.tsx";
@@ -24,6 +25,7 @@ function FineSheet({ eventId, onClose }: { eventId?: string; onClose: () => void
   const [royal, setRoyal] = useState(false);
   const [query, setQuery] = useState("");
   const [done, setDone] = useState("");
+  const [fell, setFell] = useState(0);
   // Die ID bleibt bei einem erneuten Versuch gleich, damit nichts doppelt gebucht wird.
   const [batch, setBatch] = useState(freshBatch);
   const list = useMemo(() => s.penalties.filter((p) => p.active).sort((a, b) => a.cents - b.cents || a.name.localeCompare(b.name, "de")), [s.penalties]);
@@ -45,6 +47,7 @@ function FineSheet({ eventId, onClose }: { eventId?: string; onClose: () => void
     if (await save("POST", "entries", { entries })) {
       const names = who.map((m) => s.members.find((x) => x.id === m)!.name);
       setDone(`Eingetragen für ${names.length > 3 ? `${names.length} Personen` : names.join(", ")}: ${euro(total)}`);
+      setFell(pinsFor(picked.map((p) => p.name)));
       setWho([]); setCount({}); setQuery(""); setBatch(freshBatch());
     }
   };
@@ -78,6 +81,7 @@ function FineSheet({ eventId, onClose }: { eventId?: string; onClose: () => void
                 {prices.map(([cents, items]) => <div key={cents}><h3>{euro(cents)}</h3><div className="fines">{items.map(tile)}</div></div>)}</details>
             </>}
           </fieldset>
+          {done && <Throw fell={fell} />}
           <p className="done" role="status">{done || (picked.length ? `${picked.map((p) => `${count[p.id]}× ${p.name}`).join(", ")}${group && who.length ? `. Es zahlen ${new Set(entries.map((e) => e.member_id)).size} Personen.` : ""}` : "")}</p>
         </Form>
       )}
@@ -149,7 +153,7 @@ function MemberSheet({ id, onClose }: { id: string; onClose: () => void }) {
   const perNight = nights.map((e) => own.reduce((n, x) => (x.kind === "strafe" && x.event_id === e.id ? n + x.cents : n), 0));
   return (
     <Dialog title={m.name} onClose={onClose}>
-      <p className="ident">{m.real_name && <span>{m.real_name}</span>}<Badges of={m} /></p>
+      <p className="ident"><Avatar id={m.id} big />{m.real_name && <span>{m.real_name}</span>}<Badges of={m} /></p>
       <p className="figure"><strong className={saldo > 0 ? "due" : ""}>{euro(Math.abs(saldo))}</strong><span>{saldo > 0 ? "Noch offen" : saldo < 0 ? "Guthaben" : "Alles bezahlt"}</span></p>
       {writer && <button type="button" className="primary wide" onClick={() => open({ type: "booking", memberId: id })}>Zahlung buchen</button>}
       {perNight.some(Boolean) && <><h3>Strafen an den letzten Kegelabenden</h3><Columns values={perNight} names={nights.map((e) => { const d = dayParts(e.starts_at); return `${d.day}.\n${d.month}`; })} format={euro} /></>}
