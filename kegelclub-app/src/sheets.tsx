@@ -222,11 +222,11 @@ function EditMemberSheet({ id, onClose }: { id?: string; onClose: () => void }) 
   const { s, me, save } = useClub();
   const [key] = useState(() => id ?? crypto.randomUUID());
   const old = s.members.find((m) => m.id === key);
-  const [f, set] = useState(() => old ?? { id: key, name: "", real_name: "", active: 1, joined: today(), slip: 0 });
+  const [f, set] = useState(() => old ?? { id: key, name: "", real_name: "", active: 1, joined: today(), slip: 0, birthday: "", email: "" });
   const [invite, setInvite] = useState("");
   const [copied, setCopied] = useState(false);
   const [error, setError] = useState("");
-  const store = (active: number, msg: string) => save("PUT", `members/${key}`, { name: f.name, real_name: f.real_name, joined: f.joined, slip: f.slip, active }, msg);
+  const store = (active: number, msg: string) => save("PUT", `members/${key}`, { name: f.name, real_name: f.real_name, joined: f.joined, slip: f.slip, birthday: f.birthday, email: f.email, active }, msg);
   const newCode = async () => {
     try { setInvite((await call("POST", `members/${key}/code`, {})).code); setCopied(false); setError(""); }
     catch (e) { setError((e as Error).message); }
@@ -238,6 +238,8 @@ function EditMemberSheet({ id, onClose }: { id?: string; onClose: () => void }) 
         extra={old && old.id !== me.id && <button type="button" onClick={async () => { if (await store(old.active ? 0 : 1, old.active ? `${old.name} ist jetzt ehemalig` : `${old.name} ist wieder aktiv`)) onClose(); }}>{old.active ? "Austragen" : "Wieder aufnehmen"}</button>}>
         <Field label="Clubname"><input id="mem-name" maxLength={40} value={f.name} onChange={(e) => set({ ...f, name: e.target.value })} /></Field>
         <Field label="Vor- und Nachname"><input id="mem-real" maxLength={60} value={f.real_name} onChange={(e) => set({ ...f, real_name: e.target.value })} /></Field>
+        <Field label="Geburtstag" hint="Freiwillig. Alle im Club sehen ihn."><input id="mem-birthday" type="date" max={today()} value={f.birthday} onChange={(e) => set({ ...f, birthday: e.target.value })} /></Field>
+        <Field label="E-Mail" hint="Freiwillig. Sichtbar nur für Admins und das Mitglied selbst."><input id="mem-email" type="email" maxLength={120} autoComplete="off" value={f.email} onChange={(e) => set({ ...f, email: e.target.value })} /></Field>
         <p className="hint">Status und Rechte legt nur der Entwickler fest.</p>
         <Field label="Spalte auf dem Strafenzettel" hint="Leer: steht hinter den anderen."><input id="mem-slip" inputMode="numeric" maxLength={3} value={f.slip || ""} onChange={(e) => set({ ...f, slip: Number(e.target.value.replace(/\D/g, "")) })} /></Field>
         <Field label="Dabei seit"><input id="mem-joined" type="date" value={f.joined} onChange={(e) => set({ ...f, joined: e.target.value })} /></Field>
@@ -248,6 +250,7 @@ function EditMemberSheet({ id, onClose }: { id?: string; onClose: () => void }) 
           <p className="code">{invite}</p>
           <p className="hint">Der Code wird nur jetzt angezeigt. Er gilt auf allen Geräten von {old.name}.</p>
           <button type="button" className="wide" onClick={() => navigator.clipboard.writeText(text).then(() => setCopied(true), () => setError("Kopieren ging nicht. Gib den Code von Hand weiter."))}>{copied ? "Kopiert" : "Einladung kopieren"}</button>
+          {f.email && <a className="link" href={`mailto:${f.email}?subject=${encodeURIComponent("Dein Zugang zur Kegelclub-App")}&body=${encodeURIComponent(text)}`}>Per E-Mail schicken</a>}
         </> : <>
           <p className="hint">Ein neuer Code ersetzt den alten und meldet {old.name} auf anderen Geräten ab.</p>
           <button type="button" className="wide" onClick={newCode}>Neuen Zugangscode erstellen</button>

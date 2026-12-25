@@ -30,6 +30,7 @@ const asDate = (d: string) => new Date(`${d.slice(0, 10)}T12:00:00Z`);
 export const dayLong = (d: string) => df({ weekday: "long", day: "numeric", month: "long" }).format(asDate(d));
 export const dayShort = (d: string) => df({ day: "2-digit", month: "2-digit", year: "numeric" }).format(asDate(d));
 export const monthName = (d: string) => df({ month: "long", year: "numeric" }).format(asDate(d));
+export const dayMonth = (d: string) => df({ day: "numeric", month: "long" }).format(asDate(d));
 export const dayParts = (d: string) => ({ day: df({ day: "numeric" }).format(asDate(d)), month: df({ month: "short" }).format(asDate(d)) });
 
 export function Dialog({ title, wide, onClose, children }: { title: string; wide?: boolean; onClose: () => void; children: ReactNode }) {

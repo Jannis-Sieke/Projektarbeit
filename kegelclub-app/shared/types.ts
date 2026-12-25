@@ -14,6 +14,8 @@ export interface Member {
   real_name: string; role: Role; active: number; joined: string; status_ids: string[];
   /** Spalte auf dem Strafenzettel, 0 ohne festen Platz. */
   slip: number;
+  /** Leer, wenn nicht hinterlegt. Die E-Mail sehen nur Admins und das Mitglied selbst. */
+  birthday: string; email: string;
 }
 export interface Penalty { id: string; name: string; cents: number; active: number; scope: Scope; /** Zeile auf dem Strafenzettel, 0 wenn sie dort fehlt. */ slip: number }
 export interface ClubEvent {

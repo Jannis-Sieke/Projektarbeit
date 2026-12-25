@@ -1,14 +1,15 @@
 import { useState, type ReactNode } from "react";
-import { needsSettle, tracked, attendance, balances, byMonth, byPenalty, cash, cashHistory, euro, pastEvenings, penaltiesIn, priciest, ranking, specials, today, years } from "../shared/logic.ts";
+import { birthdays, needsSettle, tracked, attendance, balances, byMonth, byPenalty, cash, cashHistory, euro, pastEvenings, penaltiesIn, priciest, ranking, specials, today, years } from "../shared/logic.ts";
 import type { ClubEvent, Entry, EntryKind, RsvpStatus } from "../shared/types.ts";
 import { call, isDemo } from "./api.ts";
 import { EntryList } from "./sheets.tsx";
 import { Columns, Heat, Line } from "./charts.tsx";
-import { Badges, Bars, Choice, EditButton, Icon, Logo, Top, dayLong, dayParts, dayShort, useClub } from "./ui.tsx";
+import { Badges, Bars, Choice, EditButton, Icon, Logo, Top, dayLong, dayMonth, dayParts, dayShort, useClub } from "./ui.tsx";
 
 const icons = {
   list: "M9 6h11M9 12h11M9 18h11M4 6h.01M4 12h.01M4 18h.01", wallet: "M4 7h16v12H4ZM4 7l11-3v3M16 13h.01", line: "M4 4v16h16M7 15l4-5 3 3 5-7",
   book: "M12 6c-2-1.500-5-2-8-1.500v14c3-.5 6 0 8 1.500 2-1.500 5-2 8-1.500v-14c-3-.5-6 0-8 1.500ZM12 6v14", next: "M4 6h16v14H4ZM4 10h16M8 3v4M16 3v4M10 13l3 2-3 2",
+  cake: "M4 20h16M5 20v-8h14v8M5 15c2 2 3 2 4.700 0 2 2 3 2 4.700 0 2 2 3 2 4.600 0M12 12V8M12 5h.01",
   past: "M4 12a8 8 0 1 0 2.500-5.800M4 4v4h4M12 8v4l3 2", cup: "M7 4h10v5a5 5 0 0 1-10 0ZM7 6H4c0 3 1 4 3 4M17 6h3c0 3-1 4-3 4M12 14v3M8 20h8M9 20c0-2 1-3 3-3s3 1 3 3",
   rank: "M4 20v-7h5v7M9 20V5h6v15M15 20v-9h5v9M3 20h18", columns: "M5 20v-7M12 20V4M19 20v-11", coins: "M12 4c4 0 7 1.300 7 3s-3 3-7 3-7-1.300-7-3 3-3 7-3ZM5 7v5c0 1.700 3 3 7 3s7-1.300 7-3V7M5 12v5c0 1.700 3 3 7 3s7-1.300 7-3v-5",
   grid: "M4 4h16v16H4ZM4 9.300h16M4 14.700h16M9.300 4v16M14.700 4v16", star: "M12 4l2.500 5 5.500.8-4 3.900 1 5.500-5-2.600-5 2.600 1-5.500-4-3.900 5.500-.8Z",
@@ -213,6 +214,7 @@ export function Events({ sub }: { sub: string }) {
   // Heutige Termine stehen in beiden Listen: noch antworten und schon eintragen.
   const next = upcoming(s.events);
   const past = s.events.filter((e) => e.starts_at.slice(0, 10) <= today()).reverse();
+  const party = birthdays(s.members, today());
   const first = next.find((e) => !e.cancelled);
   const unsettled = past.filter((e) => needsSettle(s, e)).length;
   const add = writer && <button type="button" className="primary" onClick={() => open({ type: "event" })}>Neuer Termin</button>;
@@ -222,6 +224,11 @@ export function Events({ sub }: { sub: string }) {
     { id: "vergangene", name: "Vergangene Termine", icon: "past", note: writer && unsettled ? `${unsettled} noch abzurechnen` : `${past.length} Termine`, body: <>
       {past.length ? <ul className="events">{past.slice(0, limit).map((e) => <EventRow key={e.id} ev={e} past />)}</ul> : <p className="hint">Hier erscheinen vergangene Termine.</p>}
       {past.length > limit && <button type="button" onClick={() => setLimit(limit + 8)}>Mehr anzeigen</button>}</> },
+    { id: "geburtstage", name: "Geburtstage", icon: "cake", note: party[0] ? `${party[0].member.name}, ${party[0].date === today() ? "heute" : dayMonth(party[0].date)}` : "Noch keine eingetragen",
+      body: party.length ? <ul className="events">{party.map(({ member, date, age }) => (
+        <li className="event" key={member.id}><div className="date"><b>{dayParts(date).day}</b>{dayParts(date).month}</div>
+          <div><h3>{member.name}</h3><p className="hint">{date === today() ? "Heute" : dayLong(date)}, wird {age}</p></div></li>))}</ul>
+        : <p className="hint">Geburtstage trägt ein Admin beim Mitglied ein.</p> },
   ];
   return (
     <Page tab="termine" title="Termine" sub={sub} parts={parts} tools={sub === "kommende" && add}>

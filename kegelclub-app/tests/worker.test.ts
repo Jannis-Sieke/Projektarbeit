@@ -11,7 +11,7 @@ beforeAll(async () => {
   const proxy = await getPlatformProxy<Env>({ persist: false });
   env = { DB: proxy.env.DB, SETUP_KEY: "geheim" };
   dispose = proxy.dispose;
-  const sql = ["0001_start", "0002_entwickler_status", "0003_buergerlicher_name", "0004_mehrere_status", "0005_strafenzettel"].map((f) => readFileSync(`migrations/${f}.sql`, "utf8")).join("\n").replace(/^\s*--.*$/gm, "");
+  const sql = ["0001_start", "0002_entwickler_status", "0003_buergerlicher_name", "0004_mehrere_status", "0005_strafenzettel", "0006_geburtstag_email"].map((f) => readFileSync(`migrations/${f}.sql`, "utf8")).join("\n").replace(/^\s*--.*$/gm, "");
   await env.DB.batch(sql.split(";").filter((s) => s.trim()).map((s) => env.DB.prepare(s)));
 });
 afterAll(() => dispose());
@@ -23,7 +23,7 @@ async function call(cookie: string, method: string, path: string, body?: unknown
   return { status: res.status, cookie: res.headers.get("set-cookie")?.split(";")[0] ?? "", data: (await res.json()) as any };
 }
 const state = async (c: string) => (await call(c, "GET", "state")).data as State;
-const member = (name: string, active = 1) => ({ name, real_name: `${name} Muster`, active, joined: "2026-01-01", slip: 0 });
+const member = (name: string, active = 1) => ({ name, real_name: `${name} Muster`, active, joined: "2026-01-01", slip: 0, birthday: "2000-02-03", email: `${name.toLowerCase()}@club.test` });
 const fine = (id: string, x = {}) => ({ id, kind: "strafe", member_id: "bernd", event_id: null, penalty_id: null, label: "Pudel", qty: 1, cents: 50, date: "2026-03-01", ...x });
 let admin = "", writer = "", bernd = "";
 
@@ -131,7 +131,7 @@ test("Import legt Clubdaten an, ist wiederholbar und lässt den Besitzer bestehe
   const file = {
     name: "Importclub", dues_cents: 2000, info: "Beginn: 16 Uhr", events: [{ id: "k1", title: "Kegelabend", kind: "kegeln", starts_at: "2030-01-05T16:00" }], statuses: [{ id: "s1", name: "Architekt", color: 2 }],
     penalties: [{ id: "p1", name: "Kranz", cents: 500, scope: "andere", slip: 3 }],
-    members: [{ id: "x1", name: "Ich", real_name: "Ich Selbst", role: "admin", status_ids: ["s1"], joined: "2024-10-01", slip: 2, owner: true }, { id: "x2", name: "Gerd", real_name: "Gerd Muster", role: "mitglied", status_ids: ["s1"], joined: "2024-10-01", slip: 1 }],
+    members: [{ id: "x1", name: "Ich", real_name: "Ich Selbst", role: "admin", status_ids: ["s1"], joined: "2024-10-01", slip: 2, owner: true }, { id: "x2", name: "Gerd", real_name: "Gerd Muster", role: "mitglied", status_ids: ["s1"], joined: "2024-10-01", slip: 1, birthday: "2001-05-06", email: "gerd@club.test" }],
   };
   for (let i = 0; i < 2; i++) expect((await call(admin, "POST", "import", file)).status).toBe(200);
   const s = await state(admin);
@@ -147,11 +147,22 @@ test("Import legt Clubdaten an, ist wiederholbar und lässt den Besitzer bestehe
   expect((await state(admin)).entries.filter((e) => e.label === "Alt").map((e) => e.member_id).sort()).toEqual([s.me, "x2"].sort());
   expect((await call(admin, "POST", "import", {})).status).toBe(400);
   expect((await state(admin)).club.name).toBe("Importclub");
-  expect(s.members.map((m) => m.id)).toContain("x2");
+  expect(s.members.find((m) => m.id === "x2")).toMatchObject({ birthday: "2001-05-06", email: "gerd@club.test" });
   expect(s.members.map((m) => m.id)).not.toContain("x1");
   expect((await call(writer, "POST", "import", file)).status).toBe(403);
   expect((await call(admin, "DELETE", "statuses/s1", {})).status).toBe(200);
   expect((await state(admin)).members.find((m) => m.id === s.me)!.status_ids).toEqual([]);
+});
+
+test("E-Mail-Adressen sehen nur Admins und das Mitglied selbst", async () => {
+  const mails = async (c: string) => (await state(c)).members.filter((m) => m.email).map((m) => m.id);
+  expect(await mails(admin)).toEqual(expect.arrayContaining(["bernd", "kasse", "x2"]));
+  expect(await mails(bernd)).toEqual(["bernd"]);
+  await env.DB.exec("UPDATE members SET role = 'pflege' WHERE id = 'kasse'");
+  expect(await mails(writer)).toEqual(["kasse"]);
+  for (const x of [{ email: "keine Adresse" }, { email: "a@b.de?bcc=c@d.de" }, { birthday: "2001-02-30" }])
+    expect((await call(admin, "PUT", "members/bernd", { ...member("Bernd"), ...x })).status).toBe(400);
+  expect((await call(admin, "PUT", "members/bernd", { ...member("Bernd"), birthday: "" })).status).toBe(200);
 });
 
 test("Admin kann sich nicht aussperren, Ehemalige verlieren den Zugang", async () => {

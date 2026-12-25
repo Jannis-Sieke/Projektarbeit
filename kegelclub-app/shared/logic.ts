@@ -77,6 +77,15 @@ export function byMonth(fines: Entry[], year: string): number[] {
 export const pastEvenings = (events: ClubEvent[], year: string, now = today()) =>
   events.filter((e) => e.kind === "kegeln" && !e.cancelled && e.starts_at.startsWith(year) && e.starts_at.slice(0, 10) <= now);
 
+/** Die nächsten Geburtstage der Aktiven, je Mitglied einer. Wer am 29. Februar hat, feiert sonst am 28. */
+export function birthdays(members: Member[], from: string) {
+  return members.filter((m) => m.active && m.birthday).map((m) => {
+    const on = (y: number) => (m.birthday.endsWith("-02-29") && (y % 4 || (!(y % 100) && y % 400)) ? `${y}-02-28` : `${y}${m.birthday.slice(4)}`);
+    const year = Number(from.slice(0, 4)), date = on(year) >= from ? on(year) : on(year + 1);
+    return { member: m, date, age: Number(date.slice(0, 4)) - Number(m.birthday.slice(0, 4)) };
+  }).sort((a, b) => a.date.localeCompare(b.date) || a.member.name.localeCompare(b.member.name, "de"));
+}
+
 /** Abende, für die eine Teilnahme eingetragen ist. Aus der alten Tabelle übernommene haben keine. */
 export const tracked = (evenings: ClubEvent[], rsvps: Rsvp[]) => {
   const known = new Set(rsvps.map((r) => r.event_id));

@@ -1,10 +1,10 @@
 import { expect, test } from "vitest";
-import { attendance, balances, byMonth, cash, cashHistory, fineEntries, parseEuro, priciest, ranking, settle, slipColumns, slipRows, specials } from "../shared/logic.ts";
+import { attendance, balances, birthdays, byMonth, cash, cashHistory, fineEntries, parseEuro, priciest, ranking, settle, slipColumns, slipRows, specials } from "../shared/logic.ts";
 import type { ClubEvent, Entry, Member, Penalty } from "../shared/types.ts";
 
 const e = (kind: Entry["kind"], member_id: string | null, cents: number, x: Partial<Entry> = {}): Entry =>
   ({ id: Math.random().toString(), kind, member_id, cents, qty: 1, label: "x", date: "2026-03-05", event_id: null, penalty_id: null, created_by: "a", cause_id: null, group_id: null, ...x });
-const m = (id: string, x: Partial<Member> = {}): Member => ({ id, name: id, real_name: "", role: "mitglied", active: 1, joined: "2020-01-01", status_ids: [], slip: 0, ...x });
+const m = (id: string, x: Partial<Member> = {}): Member => ({ id, name: id, real_name: "", role: "mitglied", active: 1, joined: "2020-01-01", status_ids: [], slip: 0, birthday: "", email: "", ...x });
 const ev = (id: string, day: string): ClubEvent => ({ id, title: id, kind: "kegeln", starts_at: `${day}T19:00`, place: "", note: "", cancelled: 0 });
 
 test("offene Beträge und Kassenstand sind getrennt", () => {
@@ -72,4 +72,10 @@ test("Zettel: feste Reihenfolge, sonst alle Einzelstrafen", () => {
 test("Kassenverlauf summiert nur echtes Geld", () => {
   const list = [e("ausgabe", null, 300, { date: "2026-02-01" }), e("einnahme", null, 1000, { date: "2026-01-01" }), e("strafe", "a", 50, { date: "2026-01-02" }), e("zahlung", "a", 50, { date: "2026-02-01" })];
   expect(cashHistory(list)).toEqual([{ date: "2026-01-01", value: 1000 }, { date: "2026-02-01", value: 750 }]);
+});
+
+test("Geburtstage: ab heute, dann nächstes Jahr, auch am 29. Februar", () => {
+  const list = [m("a", { birthday: "2005-01-06" }), m("b", { birthday: "2004-12-25" }), m("c", { birthday: "2004-02-29" }), m("d"), m("e", { birthday: "2000-01-01", active: 0 })];
+  expect(birthdays(list, "2026-12-25").map((x) => [x.member.id, x.date, x.age])).toEqual([["b", "2026-12-25", 22], ["a", "2027-01-06", 22], ["c", "2027-02-28", 23]]);
+  expect(birthdays(list, "2028-02-01")[0]!.date).toBe("2028-02-29");
 });
