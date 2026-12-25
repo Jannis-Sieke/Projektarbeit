@@ -2,9 +2,10 @@ import type { ClubEvent, Entry, Member, Penalty, Role, Rsvp, State } from "./typ
 
 export const canWrite = (role: Role) => role === "admin" || role === "pflege";
 
+const berlin = new Intl.DateTimeFormat("sv-SE", { timeZone: "Europe/Berlin" });
 /** Heutiges Datum in Deutschland, unabhängig von der Zeitzone des Servers. */
 export const today = (now = new Date()) =>
-  new Intl.DateTimeFormat("sv-SE", { timeZone: "Europe/Berlin" }).format(now);
+  berlin.format(now);
 
 const money = new Intl.NumberFormat("de-DE", { style: "currency", currency: "EUR" });
 export const euro = (cents: number) => money.format(cents / 100);
@@ -160,9 +161,14 @@ export const hasDues = (entries: Entry[], member: string, date: string) =>
   entries.some((e) => e.kind === "beitrag" && e.member_id === member && e.label !== AVERAGE && e.date.slice(0, 7) === date.slice(0, 7));
 
 /** Offener Kegelabend: noch nicht abgerechnet, und es gibt etwas zu buchen. */
-export const needsSettle = (s: State, ev: ClubEvent) =>
-  !ev.cancelled && ev.kind === "kegeln" && !s.entries.some((e) => e.kind === "beitrag" && e.event_id === ev.id)
-  && s.members.some((m) => m.active && (!hasDues(s.entries, m.id, ev.starts_at) || !s.rsvps.some((r) => r.event_id === ev.id && r.member_id === m.id && r.status === "ja")));
+export const needsSettle = (s: State, ev: ClubEvent) => {
+  if (ev.cancelled || ev.kind !== "kegeln") return false;
+  const month = ev.starts_at.slice(0, 7), dues = s.entries.filter((e) => e.kind === "beitrag");
+  if (dues.some((e) => e.event_id === ev.id)) return false;
+  const paid = new Set(dues.filter((e) => e.label !== AVERAGE && e.date.slice(0, 7) === month).map((e) => e.member_id));
+  const here = new Set(s.rsvps.filter((r) => r.event_id === ev.id && r.status === "ja").map((r) => r.member_id));
+  return s.members.some((m) => m.active && (!paid.has(m.id) || !here.has(m.id)));
+};
 
 /** Entschuldigt gefehlt, als Notfall befreit, oder mit einer Strafe wie "Unnötiges Abmelden". */
 export type Absence = "entschuldigt" | "befreit" | Penalty;

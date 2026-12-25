@@ -324,7 +324,7 @@ body:has(dialog[open]) .toasts { inset: calc(12px + env(safe-area-inset-top)) 12
 .bubbles i { position: absolute; left: var(--x); bottom: -12px; width: var(--size); height: var(--size); border: 1px solid #ead9ae; border-radius: 50%; background: #ead9ae33; opacity: 0 }
 .live-logo { position: relative; flex: none; cursor: pointer; -webkit-tap-highlight-color: transparent }
 .toast .tick { flex: none; width: 24px; fill: none; stroke: #8fc793; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round } .toast .tick circle { stroke-opacity: .35 } .toast .tick + span { flex: 1 }
-.mark { position: absolute; top: -1px; left: 0; width: 20%; height: 2px; translate: calc(var(--at) * 100%) 0; pointer-events: none } .mark::before { content: ""; display: block; width: 34px; height: 100%; margin: auto; border-radius: 0 0 2px 2px; background: var(--link) }
+.mark { position: absolute; top: -1px; left: 0; width: 20%; height: 2px; translate: calc((var(--at) + var(--drag, 0)) * 100%) 0; pointer-events: none } .mark::before { content: ""; display: block; width: 34px; height: 100%; margin: auto; border-radius: 0 0 2px 2px; background: var(--link) }
 @media (min-width: 900px) { .mark { display: none } }
 main { overflow-x: clip } main[data-dir="in"] { --dx: 28px; --dy: 0 } main[data-dir="out"] { --dx: -28px; --dy: 0 }
 @media (prefers-reduced-motion: no-preference) {
@@ -340,15 +340,19 @@ main { overflow-x: clip } main[data-dir="in"] { --dx: 28px; --dy: 0 } main[data-
   nav a[aria-current] svg { animation: nudge .35s ease-out } .mark { transition: translate .32s cubic-bezier(.3, .8, .3, 1) }
 }
 
-/* Jeder Bereich hat seine Farbe. Kacheln auf der Startseite tragen die Farbe ihres Ziels. */
-:root:has(main[data-tab="start"]), [data-tone="start"] { --tone: #1c3a26; --card: #121a14; --soft: #1d2920; --accent: #8fcf95; --bar: #5f9e66; --dim: #bab5ab }
-:root:has(main[data-tab="kasse"]), [data-tone="kasse"] { --tone: #4a3508; --card: #1b1508; --soft: #2b2210; --accent: #f0c24e; --bar: #b98a22; --dim: #bab5ab }
-:root:has(main[data-tab="termine"]), [data-tone="termine"] { --tone: #14395c; --card: #0e1822; --soft: #172737; --accent: #7cbcf5; --bar: #4586c2; --dim: #bab5ab }
-:root:has(main[data-tab="statistik"]), [data-tone="statistik"] { --tone: #3a2563; --card: #17121f; --soft: #261d36; --accent: #bda2f5; --bar: #8165cc; --dim: #bab5ab }
-:root:has(main[data-tab="club"]), [data-tone="club"] { --tone: #5a2318; --card: #1f1210; --soft: #321c18; --accent: #f59a80; --bar: #c05c44; --dim: #bab5ab }
+/* Jeder Bereich hat seine Farbe. */
+:root[data-tab="start"], main[data-tab="start"] { --tone: #1c3a26; --card: #121a14; --soft: #1d2920; --accent: #8fcf95; --bar: #5f9e66; --dim: #bab5ab }
+:root[data-tab="kasse"], main[data-tab="kasse"] { --tone: #4a3508; --card: #1b1508; --soft: #2b2210; --accent: #f0c24e; --bar: #b98a22; --dim: #bab5ab }
+:root[data-tab="termine"], main[data-tab="termine"] { --tone: #14395c; --card: #0e1822; --soft: #172737; --accent: #7cbcf5; --bar: #4586c2; --dim: #bab5ab }
+:root[data-tab="statistik"], main[data-tab="statistik"] { --tone: #3a2563; --card: #17121f; --soft: #261d36; --accent: #bda2f5; --bar: #8165cc; --dim: #bab5ab }
+:root[data-tab="club"], main[data-tab="club"] { --tone: #5a2318; --card: #1f1210; --soft: #321c18; --accent: #f59a80; --bar: #c05c44; --dim: #bab5ab }
 main[data-tab] { min-height: 100dvh; background: linear-gradient(var(--tone), transparent 300px) }
 .tiles > * { background: var(--tone); border-color: color-mix(in oklab, var(--accent) 26%, transparent) } .tiles > :active { background: var(--tone) }
 @media (hover: hover) { .tiles > :hover { background: color-mix(in oklab, var(--accent) 12%, var(--tone)) !important; border-color: var(--accent) } }
 .stats, .grid > section { border-color: color-mix(in oklab, var(--accent) 22%, transparent) }
 .date { background: var(--tone) } .date b { color: var(--accent) } .back { color: var(--accent) }
 nav a[aria-current] { color: var(--accent) } .mark::before { background: var(--accent) }
+
+/* Wischen: Die Nachbarseite hängt neben der aktuellen und ist beim Ziehen sofort fertig zu sehen. */
+.stage { overflow-x: clip } .pager { position: relative } .pager > main { touch-action: pan-y pinch-zoom } main[data-side] { position: absolute; width: 100% }
+main[data-dir="swipe"] :not(.bubbles i, .pins *) { animation: none !important }

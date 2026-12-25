@@ -1,12 +1,11 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { canWrite } from "../shared/logic.ts";
 import type { State } from "../shared/types.ts";
 import { ApiError, call, getState, isDemo } from "./api.ts";
 import { Sheets } from "./sheets.tsx";
 import { Initials, LiveLogo } from "./live.tsx";
-import { useSwipe } from "./swipe.ts";
+import { Pager, type Place } from "./swipe.tsx";
 import { ClubCtx, Field, Form, Logo, type Ctx, type Sheet } from "./ui.tsx";
-import { ClubView, Events, Home, Money, Stats } from "./views.tsx";
 
 const tabs = [
   ["start", "Start", "M4 11 12 4l8 7v9h-5v-6H9v6H4Z"],
@@ -92,7 +91,8 @@ export function App() {
   };
 
   const at = tabs.findIndex((t) => t[0] === tab);
-  useSwipe(sub ? { left: tab } : { left: tabs[at - 1]?.[0], right: tabs[at + 1]?.[0] });
+  const shown = useRef<Place>({ tab, sub });
+  useLayoutEffect(() => { shown.current = { tab, sub }; document.documentElement.dataset.tab = s ? tab : ""; }, [tab, sub, s]);
 
   const load = useCallback(async () => {
     try { setS(await getState()); setAuth(null); setFailed(""); }
@@ -105,7 +105,7 @@ export function App() {
     // Der Code soll nicht im Verlauf oder in weitergeleiteten Links stehen bleiben.
     if (invited.current && !isDemo) history.replaceState(null, "", location.pathname);
     load();
-    const onHash = () => { setTab(go); scrollTo(0, 0); };
+    const onHash = () => { const now = readTab(); if (now.tab === shown.current.tab && now.sub === shown.current.sub) return; setTab(go); scrollTo(0, 0); };
     const onShow = () => { if (document.visibilityState === "visible") load(); };
     addEventListener("hashchange", onHash);
     document.addEventListener("visibilitychange", onShow);
@@ -130,11 +130,16 @@ export function App() {
     }
   };
 
-  if (auth) return <Entrance setup={auth.setup} code={invited.current} onDone={async (first) => { await load(); if (first) setSheet({ type: "profile", welcome: true }); }} />;
-  if (!s) return <main className="entrance"><Logo /><p role="status">{failed || "Wird geladen"}</p>{failed && <button type="button" onClick={load}>Noch einmal versuchen</button>}</main>;
+  // Bleibt gleich, solange sich die Daten nicht ändern: Umblättern zeichnet die Seiten dann nicht neu.
+  const ctx = useMemo<Ctx | null>(() => {
+    if (!s) return null;
+    const me = s.members.find((m) => m.id === s.me)!;
+    return { s, me, writer: canWrite(me.role), admin: me.role === "admin", open: setSheet, save, reload: load };
+  }, [s]);
 
-  const me = s.members.find((m) => m.id === s.me)!;
-  const ctx: Ctx = { s, me, writer: canWrite(me.role), admin: me.role === "admin", open: setSheet, save, reload: load };
+  if (auth) return <Entrance setup={auth.setup} code={invited.current} onDone={async (first) => { await load(); if (first) setSheet({ type: "profile", welcome: true }); }} />;
+  if (!s || !ctx) return <main className="entrance"><Logo /><p role="status">{failed || "Wird geladen"}</p>{failed && <button type="button" onClick={load}>Noch einmal versuchen</button>}</main>;
+
   const message = toast && (
     <div className={toast.bad ? "toast bad" : "toast"} role={toast.bad ? "alert" : "status"}>
       {!toast.bad && <svg className="tick" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10" /><path d="M7.5 12.500l3 3 6-6.500" pathLength={1} /></svg>}
@@ -149,14 +154,8 @@ export function App() {
       <nav aria-label="Bereiche"><div className="brand"><LiveLogo /></div>{tabs.map(([id, name, d]) => (
         <a key={id} href={`#${id}`} aria-current={tab === id ? "page" : undefined}><svg viewBox="0 0 24 24" aria-hidden="true"><path d={d} /></svg>{name}</a>
       ))}<i className="mark" aria-hidden="true" style={{ "--at": at } as React.CSSProperties} /></nav>
-      <main key={`${tab}/${sub}`} data-tab={tab} data-dir={dir}>
-        {failed && <p className="warn stale" role="alert">{failed}</p>}
-        {tab === "start" && <Home sub={sub} />}
-        {tab === "kasse" && <Money sub={sub} />}
-        {tab === "termine" && <Events sub={sub} />}
-        {tab === "statistik" && <Stats sub={sub} />}
-        {tab === "club" && <ClubView sub={sub} />}
-      </main>
+      <Pager tab={tab} sub={sub} dir={dir} order={tabs.map((t) => t[0])} note={failed && <p className="warn stale" role="alert">{failed}</p>}
+        onTurn={(to) => { shown.current = to; setTab({ ...to, dir: "swipe" }); location.hash = to.tab; }} />
       {sheet && <Sheets key={JSON.stringify(sheet)} sheet={sheet} onClose={() => setSheet(null)} />}
       <Toast>{message}</Toast>
     </ClubCtx.Provider>

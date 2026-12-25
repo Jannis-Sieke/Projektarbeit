@@ -20,18 +20,18 @@ const icons = {
 };
 
 /** Kachel: öffnet eine Unterseite (href) oder einen Dialog (onOpen). */
-interface Tile { name: string; icon: keyof typeof icons; note?: string; /** Kleines Bild oben rechts. */ art?: ReactNode; href?: string; onOpen?: () => void; /** Farbe des Bereichs, zu dem die Kachel gehört. */ tone?: string }
+interface Tile { name: string; icon: keyof typeof icons; note?: string; /** Kleines Bild oben rechts. */ art?: ReactNode; href?: string; onOpen?: () => void }
 function Tiles({ tiles }: { tiles: Tile[] }) {
   return (
-    <div className="tiles">{tiles.map(({ name, icon, note, art, href, onOpen, tone }) => {
+    <div className="tiles">{tiles.map(({ name, icon, note, art, href, onOpen }) => {
       const inner = <><Icon d={icons[icon]} />{art && <span className="art">{art}</span>}<b>{name}</b>{note && <small>{note}</small>}</>;
-      return href ? <a key={name} data-tone={tone} href={`#${href}`}>{inner}</a> : <button type="button" key={name} data-tone={tone} onClick={onOpen}>{inner}</button>;
+      return href ? <a key={name} href={`#${href}`}>{inner}</a> : <button type="button" key={name} onClick={onOpen}>{inner}</button>;
     })}</div>
   );
 }
 
 /** Bereich mit Übersicht (children und Kacheln) und je einer Unterseite pro Kachel, Adresse "#bereich/teil". */
-interface Part { id: string; name: string; icon: keyof typeof icons; note?: string; art?: ReactNode; tone?: string; body: ReactNode }
+interface Part { id: string; name: string; icon: keyof typeof icons; note?: string; art?: ReactNode; body: ReactNode }
 function Page({ tab, title, sub, parts, extra = [], tools, children }: {
   tab: string; title: string; sub: string; parts: Part[]; extra?: Tile[]; /** Auf Unterseiten rechts neben dem Titel. */ tools?: ReactNode; children?: ReactNode;
 }) {
@@ -74,18 +74,18 @@ export function Home({ sub }: { sub: string }) {
   const last = pastEvenings(s.events, "").at(-1);
   const party = birthdays(s.members, today()).filter((b) => daysTo(b.date) <= 14);
   const parts: Part[] = [
-    { id: "strafen", name: "Meiste Strafen", icon: "cup", tone: "statistik", note: `Top 5 in ${year}`, body: <>
+    { id: "strafen", name: "Meiste Strafen", icon: "cup", note: `Top 5 in ${year}`, body: <>
       {top.length ? <Ranking bars={top} format={euro} /> : <p className="hint">In diesem Jahr gibt es noch keine Strafen.</p>}
       <a className="link" href="#statistik/rangliste">Zur ganzen Rangliste</a></> },
-    { id: "buchungen", name: "Deine Buchungen", icon: "list", tone: "kasse", note: "Strafen und Zahlungen", body: <>
+    { id: "buchungen", name: "Deine Buchungen", icon: "list", note: "Strafen und Zahlungen", body: <>
       <EntryList hideName readOnly entries={s.entries.filter((e) => e.member_id === me.id).slice(0, 10)} />
       <button type="button" className="link" onClick={() => open({ type: "member", id: me.id })}>Dein ganzes Konto</button></> },
   ];
   return (
     <Page tab="start" title="Start" sub={sub} parts={parts} extra={[
-      ...(writer && last ? [{ name: "Strafenzettel", icon: "grid" as const, tone: "termine", note: `Vom ${dayShort(last.starts_at)} übertragen`, onOpen: () => open({ type: "slip", eventId: last.id }) }] : []),
-      { name: "Strafenkatalog", icon: "coins", tone: "club", note: "Was kostet was?", href: "club/strafen" },
-      { name: "Teilnahme", icon: "check", tone: "statistik", note: "Wer ist oft dabei?", href: "statistik/teilnahme" },
+      ...(writer && last ? [{ name: "Strafenzettel", icon: "grid" as const, note: `Vom ${dayShort(last.starts_at)} übertragen`, onOpen: () => open({ type: "slip", eventId: last.id }) }] : []),
+      { name: "Strafenkatalog", icon: "coins", note: "Was kostet was?", href: "club/strafen" },
+      { name: "Teilnahme", icon: "check", note: "Wer ist oft dabei?", href: "statistik/teilnahme" },
     ]}>
       <header className="top home">
         <LiveLogo />
