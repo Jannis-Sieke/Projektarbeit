@@ -609,24 +609,46 @@ function embed(value) {
 const PAGE_CSS = `
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
 html{background:var(--bottom)}
-body{margin:0;min-height:100vh;color:#fff;background:linear-gradient(var(--top),var(--bottom)) fixed;
-  font:16px/1.4 -apple-system,system-ui,sans-serif;-webkit-text-size-adjust:100%}
+body{position:relative;isolation:isolate;margin:0;min-height:100vh;color:#fff;background:linear-gradient(var(--top),var(--bottom)) fixed;--c:61 214 195;
+  font:16px/1.4 ui-rounded,-apple-system,system-ui,sans-serif;-webkit-text-size-adjust:100%}
 /* oben Platz für die schwebenden Knöpfe von Scriptable, safe-area-inset-top enthält sie bereits */
-main{max-width:560px;margin:auto;padding:max(93px,calc(env(safe-area-inset-top) - 8px)) 16px calc(96px + env(safe-area-inset-bottom))}
-header{display:flex;align-items:center;gap:4px;color:var(--muted);font-size:14px}
+main{max-width:560px;margin:auto;padding:max(93px,calc(env(safe-area-inset-top) - 8px)) 16px calc(116px + env(safe-area-inset-bottom))}
+header{display:flex;align-items:center;gap:8px;color:var(--muted);font-size:14px}
 #state{flex:1}
-header button{min-width:44px;height:44px;border:0;background:none;color:#fff;padding:0}
+header button{width:44px;height:44px;border:0;border-radius:22px;background:rgba(255,255,255,.12);color:#fff;padding:0}
 svg.icon{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round;vertical-align:middle}
-h1{font-size:28px;line-height:1.2;margin:8px 0 20px;letter-spacing:-.02em;text-wrap:balance}
-.card{background:var(--card);border-radius:20px;padding:16px;margin-bottom:12px}
-.card h2{font-size:15px;font-weight:600;margin:0}
-.big{font-size:38px;font-weight:600;letter-spacing:-.03em;line-height:1.15;font-variant-numeric:tabular-nums}
+h1{font-size:30px;font-weight:800;line-height:1.2;margin:8px 0 20px;letter-spacing:-.02em;text-wrap:balance}
+body::before{content:"";position:absolute;inset:0 0 auto;height:420px;z-index:-1;pointer-events:none;
+  background:radial-gradient(90% 100% at 85% 0,rgb(var(--c)/.38),transparent 70%)}
+h1 em{font-style:normal;color:rgb(var(--c))}
+.teal{--c:61 214 195}.red{--c:255 69 58}.yellow{--c:255 214 10}.blue{--c:127 178 255}
+.violet{--c:168 150 255}.pink{--c:255 107 157}.cyan{--c:76 201 240}.green{--c:92 220 120}.orange{--c:255 159 67}
+.card{background:linear-gradient(160deg,rgb(var(--c)/.16),rgb(var(--c)/.04) 60%),var(--card);border-radius:26px;padding:18px;margin-bottom:12px}
+.tile{background:linear-gradient(150deg,rgb(var(--c)/.46),rgb(var(--c)/.14)),var(--card)}
+.tile .note,.tile .big small{color:rgba(255,255,255,.82)}
+.card h2{display:flex;align-items:center;gap:10px;font-size:15px;font-weight:600;margin:0}
+.badge{flex:none;display:grid;place-items:center;width:34px;height:34px;border-radius:12px;background:rgb(var(--c));color:#101214}
+.badge svg.icon{width:20px;height:20px;stroke-width:2.2}
+.tile .big{margin-top:12px}
+.hero{display:flex;align-items:center;gap:18px}
+.hero>div:last-child{min-width:0}
+.ring{position:relative;flex:none}
+.ring svg{display:block;transform:rotate(-90deg)}
+.ring div{position:absolute;inset:0;display:grid;place-content:center;text-align:center;font-weight:700;letter-spacing:-.03em;font-variant-numeric:tabular-nums}
+.ring small{display:block;font-size:13px;font-weight:400;letter-spacing:0;color:rgba(255,255,255,.82)}
+.anim .card{animation:rise .45s both cubic-bezier(.2,.8,.2,1)}
+.anim .card:nth-of-type(2){animation-delay:.05s}.anim .card:nth-of-type(n+3){animation-delay:.1s}
+.anim .ring .value{animation:sweep .9s .1s both cubic-bezier(.2,.8,.2,1)}
+.anim .marks{animation:grow .6s .1s both cubic-bezier(.2,.8,.2,1);transform-origin:0 128px}
+@keyframes rise{from{opacity:0;transform:translateY(14px)}}
+@keyframes sweep{from{stroke-dashoffset:100}}
+@keyframes grow{from{transform:scaleY(0)}}
+@media (prefers-reduced-motion:reduce){.anim *{animation:none!important}}
+.big{font-size:38px;font-weight:700;letter-spacing:-.03em;line-height:1.15;font-variant-numeric:tabular-nums}
 .big small{font-size:16px;font-weight:400;letter-spacing:0;color:var(--muted)}
 .note{color:var(--muted);font-size:14px;margin:4px 0 0}
 .warn{border:1px solid #d28e05;border-radius:12px;padding:8px 12px;font-size:14px;margin:0 0 12px}
 .pair{display:grid;grid-template-columns:1fr 1fr;gap:12px}
-.track{height:8px;border-radius:4px;background:var(--track);margin-top:12px;overflow:hidden}
-.track i{display:block;height:100%;border-radius:4px;background:#00a888}
 .chart{display:block;width:100%;margin-top:8px;touch-action:pan-y}
 .chart text{fill:var(--muted);font-size:11px}
 .hit{fill:transparent}.hit.on{fill:rgba(255,255,255,.09)}
@@ -640,14 +662,17 @@ th,td{text-align:right;padding:6px 0 6px 6px;border-top:1px solid var(--track);f
 th{color:var(--muted);font-size:13px}
 th:first-child,td:first-child{text-align:left;padding-left:0}
 .item{display:flex;gap:12px;padding:12px 0;border-top:1px solid var(--track)}
-.item:first-of-type{border-top:0}
-.item div:first-child{flex:1;min-width:0;overflow-wrap:anywhere}
+h2+.item{border-top:0}
+.item .badge{width:40px;height:40px;border-radius:14px;align-self:center}
+.item span.badge{display:grid;color:#101214}
+.item .badge+div{flex:1;min-width:0;overflow-wrap:anywhere}
 .item div:last-child{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
 .item span{display:block;color:var(--muted);font-size:14px}
-nav{position:fixed;left:0;right:0;bottom:0;display:flex;justify-content:center;background:var(--card);
-  border-top:1px solid var(--track);padding-bottom:env(safe-area-inset-bottom)}
-nav button{flex:1;max-width:186px;min-height:58px;border:0;background:none;color:var(--muted);font:inherit;font-size:12px}
-nav button[aria-selected=true]{color:#fff;font-weight:600}
+nav{position:fixed;left:16px;right:16px;bottom:calc(10px + env(safe-area-inset-bottom));max-width:440px;margin:auto;display:flex;gap:4px;padding:6px;
+  border-radius:32px;background:rgba(44,44,50,.82);-webkit-backdrop-filter:blur(22px) saturate(1.6);backdrop-filter:blur(22px) saturate(1.6);
+  box-shadow:0 8px 28px rgba(0,0,0,.45),inset 0 0 0 1px rgba(255,255,255,.1)}
+nav button{flex:1;min-height:52px;border:0;border-radius:26px;background:none;color:#d0d0d6;font:inherit;font-size:12px}
+nav button[aria-selected=true]{background:rgb(var(--c));color:#101214;font-weight:700}
 nav svg.icon{display:block;margin:0 auto 2px}
 button:focus-visible,summary:focus-visible{outline:2px solid #fff;outline-offset:-2px;border-radius:8px}
 `;
@@ -655,9 +680,33 @@ button:focus-visible,summary:focus-visible{outline:2px solid #fff;outline-offset
 // Läuft in der WebView, nicht in Scriptable: hier gibt es nur Browser-Funktionen
 function dashboardPage(state) {
   const TABS = {
-    today: ["Heute", '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>'],
-    health: ["Gesundheit", '<path d="M20 14.5A8.5 8.5 0 0 1 9.5 4 8.5 8.5 0 1 0 20 14.5z"/>'],
-    workouts: ["Workouts", '<path d="M3 12h4l3-8 4 16 3-8h4"/>'],
+    today: ["Heute", "teal", '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>'],
+    health: ["Gesundheit", "violet", '<path d="M20 14.5A8.5 8.5 0 0 1 9.5 4 8.5 8.5 0 1 0 20 14.5z"/>'],
+    workouts: ["Workouts", "yellow", '<path d="M3 12h4l3-8 4 16 3-8h4"/>'],
+  };
+  const ICONS = {
+    steps: '<path d="M4 16v-4c0-3 1-6 3.5-6S11 8 11 10s-1 3-1 6zM4 19h6M14 13c0-2-1-3-1-5s1-4 3.5-4S20 7 20 10v3zM14 16h6"/>',
+    flame: '<path d="M12 3c1 4 6 6 6 11a6 6 0 0 1-12 0c0-2 1-4 2.5-5 .5 2 1.5 2.5 2.5 2.5C12 9 10.5 6 12 3z"/>',
+    timer: '<circle cx="12" cy="14" r="7"/><path d="M12 14v-4M10 3h4M18 6l1.5 1.5"/>',
+    stand: '<circle cx="12" cy="4.5" r="1.8"/><path d="M8 10h8M12 10v5M12 15l-2.5 6M12 15l2.5 6"/>',
+    moon: '<path d="M20 14.5A8.5 8.5 0 0 1 9.5 4 8.5 8.5 0 1 0 20 14.5z"/>',
+    heart: '<path d="M12 20S4 15 4 9.5A4.2 4.2 0 0 1 12 7.5a4.2 4.2 0 0 1 8 2C20 15 12 20 12 20z"/>',
+    route: '<circle cx="6" cy="19" r="2"/><circle cx="18" cy="5" r="2"/><path d="M8 19h7a3.5 3.5 0 0 0 0-7H9a3.5 3.5 0 0 1 0-7h7"/>',
+    bars: '<path d="M5 20v-6M12 20V5M19 20V10"/>',
+    run: '<circle cx="15" cy="4.5" r="1.8"/><path d="M6 10l4-2.5 4 1.5-2.5 5 3.5 2.5V21M11.5 14L9 17H5M14 9l2 3h3"/>',
+    bike: '<circle cx="6" cy="16" r="3.5"/><circle cx="18" cy="16" r="3.5"/><path d="M6 16l4-7h5l3 7M10 9l3 7H6M14 6h2"/>',
+    swim: '<path d="M3 15c2-2 4-2 6 0s4 2 6 0 4-2 6 0M3 19c2-2 4-2 6 0s4 2 6 0 4-2 6 0M6 11l5-4 5 4"/><circle cx="18" cy="7" r="1.8"/>',
+    lift: '<path d="M4 9v6M7 6v12M17 6v12M20 9v6M7 12h10"/>',
+  };
+  // Farbe und Symbol je Sportart, damit sie überall gleich aussehen
+  const sportLook = (type) => {
+    const t = type || "";
+    if (/swim/.test(t)) return ["cyan", "swim"];
+    if (/cycl|bik|ride/.test(t)) return ["orange", "bike"];
+    if (/strength|hiit|cardio/.test(t)) return ["pink", "lift"];
+    if (/run/.test(t)) return ["green", "run"];
+    if (/walk|hik/.test(t)) return ["teal", "steps"];
+    return ["violet", "timer"];
   };
   const STAGES = [["deep", "Tief", "#3987e5"], ["light", "Leicht", "#199e70"], ["rem", "REM", "#9085e9"]];
   const HRV_STATUS = { BALANCED: "ausgeglichen", UNBALANCED: "unausgeglichen", LOW: "niedrig", POOR: "schlecht" };
@@ -670,6 +719,7 @@ function dashboardPage(state) {
   };
   let tab = "today";
   let charts = [];
+  let animate = true;
 
   const $ = (id) => document.getElementById(id);
   const esc = (v) => String(v).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
@@ -683,6 +733,18 @@ function dashboardPage(state) {
     return `${Math.floor(min / 60)}:${String(min % 60).padStart(2, "0")}`;
   };
   const icon = (path) => `<svg class="icon" viewBox="0 0 24 24" aria-hidden="true">${path}</svg>`;
+  const badge = (name) => `<span class="badge">${icon(ICONS[name])}</span>`;
+  const head = (name, title) => `<h2>${badge(name)}${title}</h2>`;
+  const tile = (color, name, title, value, note) =>
+    `<section class="card tile ${color}">${head(name, title)}<div class="big">${value}</div><p class="note">${note}</p></section>`;
+  // Ring mit pathLength 100, der Anteil ist damit direkt die Strichlänge
+  function ring(size, line, share, inner) {
+    const r = (size - line) / 2;
+    const circle = `cx="${size / 2}" cy="${size / 2}" r="${r}" fill="none" stroke-width="${line}"`;
+    return `<div class="ring"><svg width="${size}" height="${size}" aria-hidden="true"><circle ${circle} stroke="rgba(255,255,255,.16)"/>${
+      share > 0 ? `<circle class="value" ${circle} stroke="rgb(var(--c))" stroke-linecap="round" pathLength="100" stroke-dasharray="${Math.min(100, share)} 100"/>` : ""
+    }</svg><div>${inner}</div></div>`;
+  }
   const mean = (list) => (list.length ? list.reduce((a, b) => a + b, 0) / list.length : null);
   // Mittags, damit die Zeitumstellung keinen Tag verschiebt
   const day = (s) => new Date(`${s.slice(0, 10)}T12:00:00`);
@@ -711,8 +773,8 @@ function dashboardPage(state) {
     const old = keys.some((k) => section(k).error && section(k).data);
     return `<p class="warn">${esc(errors.join(" · "))}${old ? ". Du siehst teils ältere Werte." : ""}</p>`;
   }
-  const empty = (title, key) =>
-    `<section class="card"><h2>${title}</h2><p class="note">${
+  const empty = (title, key, color, name) =>
+    `<section class="card ${color}">${head(name, title)}<p class="note">${
       section(key).error ? "Konnte nicht geladen werden." : state.loading ? "Wird geladen …" : "Garmin liefert hierzu keine Daten."
     }</p></section>`;
   const table = (head, rows) =>
@@ -737,7 +799,7 @@ function dashboardPage(state) {
       hits += `<rect class="hit${i === start ? " on" : ""}" data-chart="${id}" data-i="${i}" x="${LEFT + step * i}" y="0" width="${step}" height="${BOTTOM}"/>`;
     }
     return `<p class="read" id="read${id}" aria-live="polite">${readout(start)}</p>
-      <svg class="chart" viewBox="0 0 ${W} ${H}" role="img" aria-label="${label}">${grid}${draw(x, y, step)}${labels}${hits}</svg>`;
+      <svg class="chart" viewBox="0 0 ${W} ${H}" role="img" aria-label="${label}">${grid}<g class="marks">${draw(x, y, step)}</g>${labels}${hits}</svg>`;
   }
   // Balken mit runder Oberkante, unten gerade
   function bar(cx, w, top, bottom, color, round = true) {
@@ -755,15 +817,15 @@ function dashboardPage(state) {
     if (m) {
       const left = m.stepGoal - (m.steps || 0);
       if (m.steps !== null) {
-        title = left > 0 ? `${n(m.steps)} Schritte. Noch ${n(left)} bis zum Ziel.` : `Schrittziel erreicht: ${n(m.steps)} Schritte.`;
+        title = left > 0 ? `Noch *${n(left)}* Schritte bis zum Ziel.` : "Schrittziel *erreicht*.";
       }
-      const share = Math.min(100, ((m.steps || 0) / m.stepGoal) * 100);
-      html += `<section class="card"><h2>Schritte</h2><div class="big">${n(m.steps)} <small>von ${n(m.stepGoal)}</small></div>
-        <div class="track"><i style="width:${share}%"></i></div>${m.asOf ? `<p class="note">Garmin-Stand ${esc(m.asOf)} Uhr</p>` : ""}</section>
-        <div class="pair"><section class="card"><h2>Aktivkalorien</h2><div class="big">${n(m.activeCalories)}</div><p class="note">kcal, gesamt ${n(m.calories)}</p></section>
-        <section class="card"><h2>Training</h2><div class="big">${n(m.minutes)}</div><p class="note">Min, intensive doppelt</p></section></div>
-        <section class="card"><h2>Aktive Zeit</h2><div class="big">${hm(m.activeSeconds)} <small>Std</small></div><p class="note">Zeit in Bewegung. Stehstunden misst Garmin nicht.</p></section>`;
-    } else html += empty("Schritte", "today");
+      const share = ((m.steps || 0) / m.stepGoal) * 100;
+      html += `<section class="card tile teal hero">${ring(148, 16, share, `<span style="font-size:32px;line-height:1.1">${n(m.steps)}</span><small>Schritte</small>`)}
+        <div><div class="big">${n(Math.floor(share))} <small>%</small></div><p class="note">Ziel ${n(m.stepGoal)}</p>${m.asOf ? `<p class="note">Stand ${esc(m.asOf)} Uhr</p>` : ""}</div></section>
+        <div class="pair">${tile("red", "flame", "Aktiv", `${n(m.activeCalories)} <small>kcal</small>`, `gesamt ${n(m.calories)}`)}
+        ${tile("yellow", "timer", "Training", `${n(m.minutes)} <small>Min</small>`, "intensiv zählt 2x")}</div>
+        ${tile("blue", "stand", "Aktive Zeit", `${hm(m.activeSeconds)} <small>Std</small>`, "Zeit in Bewegung. Stehstunden misst Garmin nicht.")}`;
+    } else html += empty("Schritte", "today", "teal", "steps");
 
     if (days.length) {
       const dates = lastDays(7);
@@ -773,15 +835,15 @@ function dashboardPage(state) {
       const max = Math.ceil(top / step) * step;
       const ticks = [];
       for (let v = 0; v <= max; v += step) ticks.push([v, v ? `${v / 1000}k` : "0"]);
-      html += `<section class="card"><h2>Schritte, letzte 7 Tage</h2>${chart(
+      html += `<section class="card teal">${head("bars", "Schritte, letzte 7 Tage")}${chart(
         "Schritte pro Tag, letzte 7 Tage", 7, max, 0, ticks,
-        (x, y) => at.map((d, i) => d ? bar(x(i), 22, y(d.steps), BOTTOM, "#00a888") +
+        (x, y) => at.map((d, i) => d ? bar(x(i), 22, y(d.steps), BOTTOM, "rgb(var(--c))") +
           (d.goal ? `<line x1="${x(i) - 16}" x2="${x(i) + 16}" y1="${y(d.goal)}" y2="${y(d.goal)}" stroke="#fff" stroke-width="2"/>` : "") : "").join(""),
         (i) => weekday(dates[i]),
         (i) => `${long(dates[i])}: ${at[i] ? `${n(at[i].steps)} Schritte${at[i].goal ? `, Ziel ${n(at[i].goal)}` : ""}` : "keine Daten"}`,
         6
       )}<p class="note">Weiße Linie: dein Tagesziel</p>${table(["Tag", "Schritte", "Ziel"], days.map((d) => [long(d.date), n(d.steps), n(d.goal)]).reverse())}</section>`;
-    } else html += empty("Schritte, letzte 7 Tage", "steps");
+    } else html += empty("Schritte, letzte 7 Tage", "steps", "teal", "bars");
     return [title, warning("today", "steps") + html];
   }
 
@@ -793,7 +855,7 @@ function dashboardPage(state) {
     if (sleep.length) {
       const last = sleep[sleep.length - 1];
       const when = last.date === state.today ? "Letzte Nacht" : `Nacht auf ${long(last.date)}`;
-      title = `${when}: ${hm(last.total)} Stunden Schlaf.`;
+      title = `${when}: *${hm(last.total)}* Stunden Schlaf.`;
       const week = sleep.filter((s) => s.date >= shift(state.today, -6));
       const dates = lastDays(14);
       const at = dates.map((d) => sleep.find((s) => s.date === d));
@@ -801,9 +863,10 @@ function dashboardPage(state) {
       const ticks = [];
       for (let v = 0; v <= max; v += 4) ticks.push([v, `${v} h`]);
       const start = Math.max(0, dates.indexOf(last.date));
-      html += `<div class="pair"><section class="card"><h2>Schlafwert</h2><div class="big">${n(last.score)}</div><p class="note">von 100, ${when.toLowerCase().replace("nacht auf", "Nacht auf").replace("letzte nacht", "letzte Nacht")}</p></section>
-        <section class="card"><h2>Ø 7 Tage</h2><div class="big">${hm(mean(week.map((s) => s.total)))}</div><p class="note">Stunden, ${week.length} ${week.length === 1 ? "Nacht" : "Nächte"}</p></section></div>
-        <section class="card"><h2>Schlaf, letzte 14 Nächte</h2>${chart(
+      html += `<section class="card tile violet hero">${ring(124, 14, last.score || 0, `<span style="font-size:36px;line-height:1.1">${n(last.score)}</span><small>von 100</small>`)}
+        <div>${head("moon", "Schlafwert")}<p class="note">${last.date === state.today ? "Letzte Nacht" : long(last.date)}</p>
+        <p class="note">Ø 7 Tage: ${hm(mean(week.map((s) => s.total)))} Std<br>aus ${week.length} ${week.length === 1 ? "Nacht" : "Nächten"}</p></div></section>
+        <section class="card violet">${head("bars", "Schlaf, letzte 14 Nächte")}${chart(
           "Schlafdauer nach Phasen, letzte 14 Nächte", 14, max, 0, ticks,
           (x, y) => at.map((s, i) => {
             if (!s) return "";
@@ -826,7 +889,7 @@ function dashboardPage(state) {
           start
         )}<div class="legend">${STAGES.map(([, name, color]) => `<span><i style="background:${color}"></i>${name}</span>`).join("")}</div>
         ${table(["Nacht", "Gesamt", "Tief", "Leicht", "REM", "Wert"], sleep.slice(-14).reverse().map((s) => [long(s.date), hm(s.total), hm(s.deep), hm(s.light), hm(s.rem), n(s.score)]))}</section>`;
-    } else html += empty("Schlaf", "sleep");
+    } else html += empty("Schlaf", "sleep", "violet", "moon");
 
     if (hrv.length) {
       const last = hrv[hrv.length - 1];
@@ -837,7 +900,7 @@ function dashboardPage(state) {
       const max = Math.ceil((Math.max(...values) + 5) / 10) * 10;
       const mid = Math.round((min + max) / 2);
       const status = HRV_STATUS[last.status];
-      html += `<section class="card"><h2>HRV, letzte 28 Nächte</h2><div class="big">${n(last.value)} <small>ms, ${last.date === state.today ? "letzte Nacht" : long(last.date)}</small></div>
+      html += `<section class="card pink">${head("heart", "HRV, letzte 28 Nächte")}<div class="big" style="margin-top:10px">${n(last.value)} <small>ms, ${last.date === state.today ? "letzte Nacht" : long(last.date)}</small></div>
         <p class="note">${[last.week !== null ? `7-Tage-Schnitt ${n(last.week)} ms` : "", status ? `Status ${status}` : ""].filter(Boolean).join(", ")}</p>${chart(
           "Nächtliche HRV in Millisekunden, letzte 28 Nächte", 28, max, min, [[min, min], [mid, mid], [max, max]],
           (x, y, step) => {
@@ -846,25 +909,25 @@ function dashboardPage(state) {
               if (h && h.low !== null && h.high !== null) band += `<rect x="${x(i) - step / 2}" y="${y(h.high)}" width="${step + 0.3}" height="${y(h.low) - y(h.high)}" fill="rgba(255,255,255,.1)"/>`;
               if (h) {
                 line += `${prev ? "L" : "M"}${x(i)} ${y(h.value)}`;
-                dots += `<circle cx="${x(i)}" cy="${y(h.value)}" r="${i === dates.indexOf(last.date) ? 4 : 2}" fill="#338ced"/>`;
+                dots += `<circle cx="${x(i)}" cy="${y(h.value)}" r="${i === dates.indexOf(last.date) ? 4 : 2}" fill="rgb(var(--c))"/>`;
               }
               prev = Boolean(h); // Lücken bleiben Lücken
             });
-            return `${band}<path d="${line}" fill="none" stroke="#338ced" stroke-width="2" stroke-linejoin="round"/>${dots}`;
+            return `${band}<path d="${line}" fill="none" stroke="rgb(var(--c))" stroke-width="2" stroke-linejoin="round"/>${dots}`;
           },
           (i) => (i % 7 === 6 ? short(dates[i]) : ""),
           (i) => `${long(dates[i])}: ${at[i] ? `${n(at[i].value)} ms${at[i].low !== null && at[i].high !== null ? `, Normalbereich ${n(at[i].low)} bis ${n(at[i].high)}` : ""}` : "keine Daten"}`,
           Math.max(0, dates.indexOf(last.date))
         )}${hrv.some((h) => h.low !== null && h.high !== null) ? '<p class="note">Helle Fläche: dein Normalbereich laut Garmin</p>' : ""}
         ${table(["Nacht", "HRV", "Ø 7 Tage"], hrv.slice().reverse().map((h) => [long(h.date), `${n(h.value)} ms`, `${n(h.week)} ms`]))}</section>`;
-    } else html += empty("HRV", "hrv");
+    } else html += empty("HRV", "hrv", "pink", "heart");
     return [title, warning("sleep", "hrv") + html];
   }
 
   function workoutsView() {
     const loaded = Boolean(section("workouts").data);
     const list = items("workouts");
-    if (!loaded) return [state.loading ? "Deine Einheiten werden geladen." : "Keine Workouts geladen.", warning("workouts") + empty("Workouts", "workouts")];
+    if (!loaded) return [state.loading ? "Deine Einheiten werden geladen." : "Keine Workouts geladen.", warning("workouts") + empty("Workouts", "workouts", "yellow", "timer")];
     const monday = shift(state.today, -((day(state.today).getDay() + 6) % 7));
     const weeks = [-21, -14, -7, 0].map((k) => {
       const from = shift(monday, k);
@@ -878,23 +941,24 @@ function dashboardPage(state) {
     const max = Math.ceil(top / step) * step;
     const ticks = [];
     for (let v = 0; v <= max; v += step) ticks.push([v, `${v} h`]);
-    let html = `<div class="pair"><section class="card"><h2>Diese Woche</h2><div class="big">${hm(now.seconds)}</div><p class="note">Stunden</p></section>
-      <section class="card"><h2>Distanz</h2><div class="big">${n(now.meters / 1000, 1)}</div><p class="note">km, alle Sportarten</p></section></div>
-      <section class="card"><h2>Wochenumfang</h2>${chart(
+    let html = `<div class="pair">${tile("yellow", "timer", "Zeit", `${hm(now.seconds)} <small>Std</small>`, "diese Woche")}
+      ${tile("cyan", "route", "Distanz", `${n(now.meters / 1000, 1)} <small>km</small>`, "diese Woche")}</div>
+      <section class="card yellow">${head("bars", "Wochenumfang")}${chart(
         "Trainingsstunden pro Woche, letzte 4 Wochen", 4, max, 0, ticks,
-        (x, y) => weeks.map((w, i) => bar(x(i), 24, y(w.seconds / 3600), BOTTOM, "#d28e05")).join(""),
+        (x, y) => weeks.map((w, i) => bar(x(i), 24, y(w.seconds / 3600), BOTTOM, "rgb(var(--c))")).join(""),
         (i) => (i === 3 ? "diese" : `ab ${short(weeks[i].from)}`),
         (i) => `Woche ab ${short(weeks[i].from)}: ${hm(weeks[i].seconds)} Std, ${units(weeks[i].count)}, ${n(weeks[i].meters / 1000, 1)} km`,
         3
       )}${table(["Woche ab", "Stunden", "Einheiten", "km"], weeks.slice().reverse().map((w) => [short(w.from), hm(w.seconds), w.count, n(w.meters / 1000, 1)]))}</section>`;
-    html += `<section class="card"><h2>Letzte Einheiten</h2>${
+    html += `<section class="card"><h2 style="margin-bottom:6px">Letzte Einheiten</h2>${
       list.slice(0, 10).map((w) => {
         const sport = SPORTS[w.type] || (w.type || "Training").replace(/_/g, " ");
+        const [color, symbol] = sportLook(w.type);
         const facts = [w.meters > 0 ? `${n(w.meters / 1000, 1)} km` : "", w.hr ? `Ø ${n(w.hr)} bpm` : ""].filter(Boolean).join(", ");
-        return `<div class="item"><div>${esc(w.name || sport)}<span>${esc(sport)}, ${long(w.start)} ${esc(w.start.slice(11, 16))}</span></div><div>${hm(w.seconds)} Std<span>${facts}</span></div></div>`;
+        return `<div class="item ${color}">${badge(symbol)}<div>${esc(w.name || sport)}<span>${esc(sport)}, ${long(w.start)}</span></div><div>${hm(w.seconds)} Std<span>${facts}</span></div></div>`;
       }).join("") || '<p class="note">Keine Einheiten in den letzten 4 Wochen.</p>'
     }</section>`;
-    return [now.count ? `${units(now.count)} in dieser Woche.` : "Diese Woche noch keine Einheit.", warning("workouts") + html];
+    return [now.count ? `*${units(now.count)}* in dieser Woche.` : "Diese Woche noch *keine Einheit*.", warning("workouts") + html];
   }
 
   function draw() {
@@ -906,9 +970,12 @@ function dashboardPage(state) {
       : times.length
       ? `Abgerufen ${new Date(Math.max(...times)).toLocaleString("de-DE", { weekday: "short", hour: "2-digit", minute: "2-digit" })}`
       : "Nicht aktualisiert";
-    $("view").innerHTML = `<h1>${esc(title)}</h1>${html}<p class="note">Quelle: Garmin Connect. Keine medizinische Beratung.</p>`;
+    $("view").innerHTML = `<h1>${esc(title).replace(/\*(.+?)\*/, "<em>$1</em>")}</h1>${html}<p class="note">Quelle: Garmin Connect. Keine medizinische Beratung.</p>`;
+    $("view").className = animate ? "anim" : "";
+    animate = false;
+    document.body.className = TABS[tab][1];
     $("tabs").innerHTML = Object.entries(TABS)
-      .map(([k, [name, path]]) => `<button role="tab" data-tab="${k}" aria-selected="${k === tab}">${icon(path)}${name}</button>`)
+      .map(([k, [name, , path]]) => `<button role="tab" data-tab="${k}" aria-selected="${k === tab}">${icon(path)}${name}</button>`)
       .join("");
   }
 
@@ -916,6 +983,7 @@ function dashboardPage(state) {
     const button = e.target.closest("[data-tab]");
     const hit = e.target.closest(".hit");
     if (button) {
+      animate = tab !== button.dataset.tab;
       tab = button.dataset.tab;
       draw();
       scrollTo(0, 0);
