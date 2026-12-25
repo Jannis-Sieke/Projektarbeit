@@ -92,7 +92,7 @@ function FineSheet({ eventId, onClose }: { eventId?: string; onClose: () => void
 
 const kinds: [EntryKind, string][] = [["zahlung", "Zahlung"], ["beitrag", "Beitrag"], ["strafe", "Sonderstrafe"], ["einnahme", "Einnahme"], ["ausgabe", "Ausgabe"]];
 const help: Record<EntryKind, string> = {
-  zahlung: "Ein Mitglied zahlt in die Kasse ein. Der offene Betrag sinkt.",
+  zahlung: "Geld von einem Mitglied, das bei PayPal angekommen ist, aber nicht gemeldet wurde. Der offene Betrag sinkt.",
   beitrag: "Fälliger Beitrag. Er steht als offen, bis er bezahlt ist.",
   strafe: "Einmalige Strafe, die nicht im Katalog steht.",
   einnahme: "Geld ohne Bezug zu einem Mitglied, etwa der Startbestand oder eine Spende.",

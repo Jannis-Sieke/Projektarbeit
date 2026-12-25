@@ -137,7 +137,7 @@ function PayPal() {
   const name = link.trim() ? paypalName(link) : "";
   return (
     <Form label="PayPal speichern" disabled={name === null || name === s.club.paypal} onSubmit={() => save("PUT", "paypal", { paypal: name ?? "" }, name ? "PayPal gespeichert" : "PayPal entfernt")}>
-      <Field label="PayPal.Me-Link der Clubkasse" hint={name === null ? "Bitte so eingeben: paypal.me/EuerName" : "Dorthin zahlen alle. Nur du kannst ihn ändern. Leer lassen, um PayPal auszublenden."}>
+      <Field label="PayPal.Me-Link der Clubkasse" hint={name === null ? "Bitte so eingeben: paypal.me/EuerName" : "Dorthin zahlen alle. Nur du kannst ihn ändern. Ohne Link kann niemand bezahlen."}>
         <input id="dev-paypal" autoCapitalize="none" autoCorrect="off" spellCheck={false} maxLength={200} value={link} onChange={(e) => setLink(e.target.value)} placeholder="paypal.me/EuerName" /></Field>
     </Form>
   );

@@ -69,7 +69,7 @@ function build(): State {
     if (k === -6) add({ kind: "ausgabe", label: "Kegeltour", cents: 210000, date: at(saturday + 28 * k + 14) });
   }
   const owed = balances(s.entries), someone = members.filter((m) => m.id !== owner && (owed.get(m.id) ?? 0) > 0);
-  s.payments = someone.slice(0, 2).map((m, i) => ({ id: `z${i}`, member_id: m.id, cents: i ? Math.max(50, owed.get(m.id)! - 500) : owed.get(m.id)!, date: at(-1 - i), note: i ? "Überwiesen" : "Bar beim Kegeln", state: "offen", reason: "", checked_by: null }));
+  s.payments = someone.slice(0, 2).map((m, i) => ({ id: `z${i}`, member_id: m.id, cents: i ? Math.max(50, owed.get(m.id)! - 500) : owed.get(m.id)!, date: at(-1 - i), note: "", state: "offen", reason: "", checked_by: null }));
   s.entries.reverse().sort((a, b) => b.date.localeCompare(a.date));
   return s;
 }

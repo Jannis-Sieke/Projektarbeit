@@ -52,7 +52,7 @@ Die Datei enthält Namen und Beträge und gehört nicht ins Repository.
 Der **Status** (etwa Vorstand) ist ein sichtbarer Titel. Jedes Mitglied kann mehrere haben.
 **Strafen** eintragen und löschen darf unabhängig von der Rolle nur, wer einen Status mit diesem Recht hat, und der Besitzer.
 Vorgesehen ist das für den Schriftführer. **Zahlungen** prüft und bucht genauso nur der Kassenwart.
-Mitglieder melden selbst, dass sie bezahlt haben, auf Wunsch nach dem Bezahlen über den PayPal.Me-Link des Clubs. Den hinterlegt der Besitzer im Entwicklerbereich. Die App fragt bei PayPal nichts ab. Erst die Bestätigung senkt den offenen Betrag.
+Bezahlt wird nur per PayPal, über den PayPal.Me-Link des Clubs. Danach melden Mitglieder den gesendeten Betrag. Den hinterlegt der Besitzer im Entwicklerbereich. Die App fragt bei PayPal nichts ab. Erst die Bestätigung senkt den offenen Betrag.
 Welcher Status welche Funktion hat, steht beim jeweiligen Status. Vergeben lässt er sich an alle, die sich schon angemeldet haben.
 Der Import legt beide Status an, vergibt sie aber nicht.
 Beides ändert nur der Besitzer im Entwicklerbereich, der zusätzlich ein Passwort verlangt.
