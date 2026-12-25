@@ -45,7 +45,7 @@ const COLOR = {
   muted: new Color(design.muted),
   track: new Color(design.track),
   steps: new Color("#3DD6C3"),
-  calories: new Color("#FF9F5A"),
+  calories: new Color("#FF453A"),
   minutes: new Color("#FFD60A"),
   active: new Color("#7FB2FF"),
 };
