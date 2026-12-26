@@ -88,22 +88,6 @@ export function LiveLogo() {
   );
 }
 
-/** Wie viele Kegel zur Strafe fallen. Beim Kranz bleibt der König stehen, in der Gosse fällt keiner. */
-export const pinsFor = (names: string[]) => {
-  const has = (r: RegExp) => names.some((n) => r.test(n));
-  return has(/alle neune/i) ? 9 : has(/kranz/i) ? 8 : names.length > 0 && names.every((n) => /goss/i.test(n)) ? 0 : 5;
-};
-/** Kurzer Wurf nach dem Eintragen. */
-export function Throw({ fell }: { fell: number }) {
-  const falls = (i: number) => (fell === 8 ? i !== 4 : i < fell);
-  return (
-    <div className={fell ? "throw" : "throw gutter"} aria-hidden="true">
-      <i className="ball" />
-      {Array.from({ length: 9 }, (_, i) => <span key={i} className={falls(i) ? "falls" : ""} style={{ "--i": i } as CSSProperties}><Pin /></span>)}
-    </div>
-  );
-}
-
 /** Die ersten drei auf dem Treppchen. */
 export function Podium({ bars, format, onPick }: { bars: Bar[]; format: (n: number) => string; onPick: (id: string) => void }) {
   return (

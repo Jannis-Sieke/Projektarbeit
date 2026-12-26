@@ -4,7 +4,7 @@ import type { Entry, EntryKind, EventKind, Penalty, Scope } from "../shared/type
 import { call } from "./api.ts";
 import { Columns } from "./charts.tsx";
 import { DevSheet } from "./dev.tsx";
-import { Avatar, Throw, pinsFor } from "./live.tsx";
+import { Avatar } from "./live.tsx";
 import { PaySheet } from "./pay.tsx";
 import { InviteSheet, PhotoPicker, ProfileSheet } from "./profile.tsx";
 import { SlipSheet } from "./slip.tsx";
@@ -26,7 +26,6 @@ function FineSheet({ eventId, onClose }: { eventId?: string; onClose: () => void
   const [royal, setRoyal] = useState(false);
   const [query, setQuery] = useState("");
   const [done, setDone] = useState("");
-  const [fell, setFell] = useState(0);
   // Die ID bleibt bei einem erneuten Versuch gleich, damit nichts doppelt gebucht wird.
   const [batch, setBatch] = useState(freshBatch);
   const list = useMemo(() => s.penalties.filter((p) => p.active).sort((a, b) => a.cents - b.cents || a.name.localeCompare(b.name, "de")), [s.penalties]);
@@ -48,13 +47,12 @@ function FineSheet({ eventId, onClose }: { eventId?: string; onClose: () => void
     if (await save("POST", "entries", { entries })) {
       const names = who.map((m) => s.members.find((x) => x.id === m)!.name);
       setDone(`Eingetragen für ${names.length > 3 ? `${names.length} Personen` : names.join(", ")}: ${euro(total)}`);
-      setFell(pinsFor(picked.map((p) => p.name)));
       setWho([]); setCount({}); setQuery(""); setBatch(freshBatch());
     }
   };
   const tile = (p: Penalty) => (
     <div key={p.id} className={count[p.id] ? "on" : ""}>
-      <button type="button" onClick={() => add(p.id, 1)} aria-label={`${p.name} hinzufügen`}><b>{p.name}</b><span>{euro(p.cents * (royal ? 2 : 1))}{payers[p.scope] && `, ${payers[p.scope]}`}</span></button>
+      <button type="button" onClick={() => add(p.id, 1)} aria-label={`${p.name} hinzufügen`}><b>{p.name.replaceAll("/", "/\u200b")}</b><span>{euro(p.cents * (royal ? 2 : 1))}{payers[p.scope] && `, ${payers[p.scope]}`}</span></button>
       {!!count[p.id] && <button type="button" className="minus" onClick={() => add(p.id, -1)} aria-label={`${p.name} verringern`}>{count[p.id]}×<span aria-hidden="true">−</span></button>}
     </div>
   );
@@ -82,7 +80,6 @@ function FineSheet({ eventId, onClose }: { eventId?: string; onClose: () => void
                 {prices.map(([cents, items]) => <div key={cents}><h3>{euro(cents)}</h3><div className="fines">{items.map(tile)}</div></div>)}</details>
             </>}
           </fieldset>
-          {done && <Throw fell={fell} />}
           <p className="done" role="status">{done || (picked.length ? `${picked.map((p) => `${count[p.id]}× ${p.name}`).join(", ")}${group && who.length ? `. Es zahlen ${new Set(entries.map((e) => e.member_id)).size} Personen.` : ""}` : "")}</p>
         </Form>
       )}

@@ -154,9 +154,10 @@ legend, .field > span:not(.sr) { padding: 0; margin-bottom: 6px; font-weight: 60
 .fines { display: grid; grid-template-columns: repeat(auto-fill, minmax(145px, 1fr)); gap: 8px }
 .fines > div { display: flex; border: 1px solid var(--line); border-radius: 8px; overflow: hidden }
 .fines > .on { border-color: var(--cream); background: var(--soft) }
-.fines button { flex: 1; min-height: 62px; display: grid; align-content: center; padding: 8px 12px; border: 0; background: none; text-align: start; line-height: 1.25; font-weight: 500 }
+.fines button { flex: 1; min-width: 0; min-height: 62px; display: grid; align-content: center; padding: 8px 12px; border: 0; background: none; text-align: start; line-height: 1.25; font-weight: 500 }
 .fines button:focus-visible { outline-offset: -3px }
-.fines .minus { flex: none; min-width: 50px; justify-items: center; border-inline-start: 1px solid var(--line); border-radius: 0; font-weight: 600; padding: 4px }
+.fines b { min-width: 0; hyphens: auto; -webkit-hyphens: auto; overflow-wrap: anywhere }
+.fines .minus { flex: none; min-width: 46px; justify-items: center; border-inline-start: 1px solid var(--line); border-radius: 0; font-weight: 600; padding: 4px }
 .submit { z-index: 1; position: sticky; bottom: 0; display: flex; gap: 10px; padding: 10px 0; background: var(--card) }
 .submit .primary { flex: 1; min-height: 50px }
 .done { min-height: 1.5em; font-weight: 600 }
@@ -259,9 +260,9 @@ select { appearance: none; padding-right: 34px; background-image: url("data:imag
 .hero .when { display: grid; gap: 2px } .hero .when strong { font-size: clamp(32px, 10vw, 44px); line-height: 1.05; font-weight: 650; letter-spacing: -.03em } .hero .when span { color: #c3d3c3; font-size: 15px }
 .hero .seg { background: #10251a } .hero .seg button { color: #c3d3c3 } .hero .seg button[aria-pressed="true"] { background: var(--cream); color: #15130c }
 .pins { display: flex; align-items: end; justify-content: space-between; max-width: 460px; padding: 4px 2px 0; border-bottom: 2px solid #ffffff2b }
-.pins > button { flex: 0 1 26px; min-height: 0; padding: 0 1px; border: 0; background: none !important } .pins svg, .throw svg { display: block; width: 100% }
-.pins path, .throw path { fill: #ffffff24; transition: fill .3s } .ring { fill: none !important; stroke: none; stroke-width: 1.8 }
-.pins .up path, .throw path { fill: var(--cream) } .pins .up .ring, .throw .ring { stroke: #b0402f }
+.pins > button { flex: 0 1 26px; min-height: 0; padding: 0 1px; border: 0; background: none !important } .pins svg { display: block; width: 100% }
+.pins path { fill: #ffffff24; transition: fill .3s } .ring { fill: none !important; stroke: none; stroke-width: 1.8 }
+.pins .up path { fill: var(--cream) } .pins .up .ring { stroke: #b0402f }
 
 .grid > .party { padding: 0; gap: 0 }
 .party a { display: flex; align-items: center; gap: 14px; padding: 12px clamp(16px, 2vw, 24px); color: var(--ink); text-decoration: none } .party a + a { border-top: 1px solid var(--line) }
@@ -273,9 +274,6 @@ select { appearance: none; padding-right: 34px; background-image: url("data:imag
 .podium .step { width: 100%; height: 48px; margin-top: 8px; padding-top: 6px; border-radius: 6px 6px 0 0; background: #6b4a2c; font-size: 22px; font-weight: 700; color: #f6ead0 }
 .podium .p1 .step { height: 92px; background: var(--cream); color: #15130c } .podium .p2 .step { height: 68px; background: #55564f }
 
-.throw { position: relative; display: flex; align-items: end; justify-content: end; gap: 5px; height: 50px; padding: 0 30px 0 6px; overflow: hidden; border-bottom: 2px solid var(--edge) }
-.throw span { width: 17px; transform-origin: 90% 100% } .throw .falls { rotate: 82deg; opacity: .3 }
-.ball { position: absolute; bottom: 0; left: 0; width: 20px; height: 20px; border-radius: 50%; background: radial-gradient(circle at 34% 32%, #0a0a0a 0 2px, #0000 2.500px), radial-gradient(circle at 56% 26%, #0a0a0a 0 2px, #0000 2.500px), #b0402f; opacity: 0 }
 
 @media (prefers-reduced-motion: no-preference) {
   @keyframes rise { from { opacity: 0; translate: var(--dx, 0) var(--dy, 10px) } }
@@ -283,9 +281,6 @@ select { appearance: none; padding-right: 34px; background-image: url("data:imag
   @keyframes grow-y { from { scale: 1 0 } }
   @keyframes reveal { from { clip-path: inset(-10px 100% -10px 0) } }
   @keyframes stand { from { translate: 0 60%; opacity: 0 } 70% { translate: 0 -8% } }
-  @keyframes topple { from { rotate: 0deg; opacity: 1 } 60% { opacity: 1 } }
-  @keyframes roll { from { translate: -30px; rotate: 0deg; opacity: 1 } 80% { opacity: 1 } to { translate: min(520px, 86vw); rotate: 900deg; opacity: 0 } }
-  @keyframes gutter { from { translate: -30px 0; opacity: 1 } 55% { translate: 34vw 0; opacity: 1 } 75% { translate: 44vw 12px; opacity: 1 } to { translate: 60vw 26px; opacity: 0 } }
   @keyframes wish { 50% { rotate: -8deg } }
   main .stats, main .grid > *, main .tiles > * { animation: rise .32s cubic-bezier(.2, .8, .3, 1) backwards }
   main .grid > * { animation-delay: .05s } main .tiles > * { animation-delay: .09s } main .tiles > :nth-child(n+3) { animation-delay: .13s } main .tiles > :nth-child(n+5) { animation-delay: .17s }
@@ -294,7 +289,6 @@ select { appearance: none; padding-right: 34px; background-image: url("data:imag
   .podium .avatar { animation: rise .4s .2s backwards }
   .plot svg, svg.mini { animation: reveal .9s ease-out backwards }
   .pins .up { animation: stand .45s calc(.15s + var(--i) * 35ms) ease-out backwards }
-  .throw .falls { animation: topple .45s calc(.5s + var(--i) * 45ms) cubic-bezier(.4, 0, .7, 1) backwards } .ball { animation: roll 1.2s linear } .gutter .ball { animation: gutter 1.3s linear }
   .party .ico { animation: wish .5s 2 .6s }
   .tiles > *, button { transition: background .12s, border-color .12s, scale .12s } .tiles > :active, button.primary:active:not(:disabled), .chips button:active, .fines button:active { scale: .97 }
   dialog[open] { animation: rise .25s cubic-bezier(.2, .8, .3, 1) } .toast { animation: rise .25s }
