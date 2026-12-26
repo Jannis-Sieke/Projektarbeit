@@ -266,30 +266,6 @@ export function mealText(s: Pick<State, "members" | "rsvps" | "meals" | "club">,
   return [`Essen KC ${s.club.name}`, `${day}, ${mealTime(ev.starts_at.slice(11))}`, "", ...counted.map((x) => `${x.n}x ${x.dish}`), "", `Zusammen: ${dishes.length} ${dishes.length === 1 ? "Gericht" : "Gerichte"}`].join("\n");
 }
 
-/** Zahlen zum Rückblick auf einen Abend. Übernommene Summen ohne Einzelstrafen zählen nur im Betrag. */
-export function recap(s: Pick<State, "events" | "entries">, eventId: string, me: string) {
-  const fines = s.entries.filter((e) => e.kind === "strafe" && e.member_id), here = fines.filter((e) => e.event_id === eventId);
-  const people = evening(s.entries, eventId).filter((x) => x.total > 0).sort((a, b) => b.total - a.total);
-  const qty = (list: Entry[]) => list.reduce((n, e) => n + (e.penalty_id ? e.qty : 0), 0);
-  const total = sum(here), top = people[0]?.total ?? 0;
-  const day = s.events.find((e) => e.id === eventId)?.starts_at ?? "";
-  const before = pastEvenings(s.events, "").filter((e) => e.starts_at < day && fines.some((f) => f.event_id === e.id)).at(-1);
-  // Was andere für einen Wurf zahlen, ist keine eigene Strafe und zählt hier extra.
-  const own = Map.groupBy(here.filter((e) => e.penalty_id && !e.group_id), (e) => e.penalty_id!);
-  const common = [...own.values()].map((list) => ({ list, qty: qty(list) })).sort((a, b) => b.qty - a.qty)[0];
-  const each = common ? [...Map.groupBy(common.list, (e) => e.member_id!)].map(([id, list]) => ({ id, qty: qty(list) })).sort((a, b) => b.qty - a.qty) : [];
-  const shot = [...Map.groupBy(here.filter((e) => e.group_id && e.cause_id), (e) => e.group_id!).values()].map((l) => ({ id: l[0]!.cause_id!, label: l[0]!.label, cents: sum(l) })).sort((a, b) => b.cents - a.cents)[0];
-  const mine = people.find((x) => x.id === me);
-  return {
-    total, count: qty(here), payers: people.length, average: people.length ? Math.round(total / people.length) : 0,
-    before: before ? sum(fines.filter((e) => e.event_id === before.id)) : null,
-    kings: people.filter((x) => x.total === top).map((x) => x.id), top,
-    often: common && common.qty > 1 ? { label: common.list[0]!.label.replace(/ \(Königspartie\)$/, ""), qty: common.qty, most: each[0]!.qty, ids: each.filter((x) => x.qty === each[0]!.qty).map((x) => x.id) } : null,
-    shot: shot ?? null,
-    mine: mine ? { total: mine.total, count: qty(here.filter((e) => e.member_id === me)), place: 1 + people.filter((x) => x.total > mine.total).length } : null,
-  };
-}
-
 export interface DuelRow { label: string; format: "euro" | "%" | "zahl" | "text"; sides: [DuelSide, DuelSide] }
 interface DuelSide { value: number; note: string }
 /** Zwei Mitglieder im Vergleich. Zeilen ohne Angaben bei beiden fallen weg. */

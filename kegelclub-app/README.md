@@ -55,7 +55,6 @@ Vorgesehen ist das für den Schriftführer. **Zahlungen** prüft und bucht genau
 und die Kasse als Excel-Datei.
 Bezahlt wird nur per PayPal, über den PayPal.Me-Link des Clubs. Danach melden Mitglieder den gesendeten Betrag. Den hinterlegt der Besitzer im Entwicklerbereich. Die App fragt bei PayPal nichts ab. Erst die Bestätigung senkt den offenen Betrag.
 Die Essensliste für den nächsten Kegelabend sehen alle, kopieren kann sie der Vorstand.
-Nach einem Kegelabend zeigt die Startseite zwei Wochen lang einen Rückblick zum Durchwischen.
 Welcher Status welche Funktion hat, steht beim jeweiligen Status. Vergeben lässt er sich an alle, die sich schon angemeldet haben.
 Der Import legt beide Status an, vergibt sie aber nicht.
 Beides ändert nur der Besitzer im Entwicklerbereich, der zusätzlich ein Passwort verlangt.

@@ -130,7 +130,7 @@ export function useLastFined() {
 
 /** Eigene Gesamtstrafe vom letzten Abend, aus den einzelnen Strafen summiert. */
 export function MyEvening() {
-  const { s, me, open } = useClub();
+  const { s, me } = useClub();
   const last = useLastFined().at(-1);
   if (!last) return null;
   const mine = evening(s.entries, last.id).find((x) => x.id === me.id), items = mine?.items ?? [];
@@ -139,7 +139,6 @@ export function MyEvening() {
       <h2>Deine Strafen vom {dayShort(last.starts_at)}</h2>
       <p className="figure"><strong>{euro(mine?.total ?? 0)}</strong><span>{items.length ? `Gesamt aus ${count(mine!.count)}` : "Du bist ohne Strafe geblieben"}</span></p>
       {!!items.length && <Items items={items} />}
-      <p className="actions"><button type="button" onClick={() => open({ type: "recap", eventId: last.id })}>Rückblick ansehen</button></p>
       <a className="link" href="#start/abend">Strafen von allen ansehen</a>
     </section>
   );
@@ -150,7 +149,7 @@ const Items = ({ items }: { items: { label: string; qty: number; cents: number }
 
 /** Gesamtstrafe aller Spieler an einem Abend. Antippen zeigt die einzelnen Strafen. */
 export function EveningAll() {
-  const { s, open } = useClub();
+  const { s } = useClub();
   const evenings = useLastFined().reverse();
   const [id, setId] = useState(evenings[0]?.id ?? "");
   if (!evenings.length) return <p className="hint">Hier stehen die Strafen, sobald der Schriftführer sie eingetragen hat.</p>;
@@ -159,7 +158,6 @@ export function EveningAll() {
     <>
       <select id="evening" aria-label="Kegelabend" value={id} onChange={(e) => setId(e.target.value)}>{evenings.map((e) => <option key={e.id} value={e.id}>{e.title}, {dayShort(e.starts_at)}</option>)}</select>
       <p className="figure"><strong>{euro(list.reduce((n, x) => n + x.total, 0))}</strong><span>Zusammen</span></p>
-      {!!list.length && <p className="actions"><button type="button" onClick={() => open({ type: "recap", eventId: id })}>Rückblick ansehen</button></p>}
       <div className="days sums">{list.map((x) => (
         <details key={x.id}><summary><Avatar id={x.id} /><span><b>{x.name}</b><small>{count(x.count)}</small></span><span className="num">{euro(x.total)}</span></summary><Items items={x.items} /></details>))}</div>
     </>

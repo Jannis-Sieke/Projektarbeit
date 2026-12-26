@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { duel, recap, evening, mealDeadline, mealList, mealText, paypalLink, paypalName, attendance, balances, birthdays, byMonth, cash, cashHistory, fineEntries, parseEuro, priciest, ranking, settle, slipColumns, slipRows, specials } from "../shared/logic.ts";
+import { duel, evening, mealDeadline, mealList, mealText, paypalLink, paypalName, attendance, balances, birthdays, byMonth, cash, cashHistory, fineEntries, parseEuro, priciest, ranking, settle, slipColumns, slipRows, specials } from "../shared/logic.ts";
 import type { ClubEvent, Entry, Member, Penalty, State } from "../shared/types.ts";
 
 const e = (kind: Entry["kind"], member_id: string | null, cents: number, x: Partial<Entry> = {}): Entry =>
@@ -116,16 +116,6 @@ const night = (() => {
   return { members: ["a", "b", "c", "d"].map(m), penalties: [{ id: "g", name: "Gosse" }], events: [ev("alt", "2026-01-01T16:00"), ev("neu", "2026-02-01T16:00")], rsvps: ["a", "b"].map((id) => ({ event_id: "neu", member_id: id, status: "ja" })),
     entries: [f("a", "alt", 900, { label: "Summe", penalty_id: null }), f("a", "neu", 150, { qty: 3 }), f("b", "neu", 50), f("b", "neu", 200, kranz), f("c", "neu", 200, kranz), { ...f("c", "neu", 5000), kind: "zahlung" }] } as unknown as State;
 })();
-
-test("Rückblick: Summen, König bei Gleichstand, häufigste Strafe und Wurf", () => {
-  expect(recap(night, "neu", "a")).toEqual({ total: 600, count: 6, payers: 3, average: 200, before: 900, kings: ["b"], top: 250,
-    often: { label: "Gosse", qty: 4, most: 3, ids: ["a"] }, shot: { id: "a", label: "Kranz", cents: 400 }, mine: { total: 150, count: 3, place: 3 } });
-  expect(recap(night, "neu", "d").mine).toBe(null);
-  // Übernommene Summe ohne Einzelstrafen: Betrag ja, Anzahl und häufigste Strafe nein.
-  expect(recap(night, "alt", "a")).toMatchObject({ total: 900, count: 0, before: null, often: null, shot: null, mine: { place: 1 } });
-  const even = { ...night, entries: night.entries.filter((e) => e.group_id) };
-  expect(recap(even, "neu", "b")).toMatchObject({ kings: ["b", "c"], mine: { place: 1 } });
-});
 
 test("Vergleich: beide Seiten, leere Zeilen fallen weg", () => {
   const rows = Object.fromEntries(duel(night, ["a", "b"], "2026").map((r) => [r.label, r.sides.map((x) => x.value)]));
