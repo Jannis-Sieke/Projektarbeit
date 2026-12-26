@@ -102,6 +102,8 @@ test("Essensliste: ohne Abgesagte, Text zum Kopieren, Frist eine Woche vorher", 
   const ev = { id: "t", starts_at: "2027-01-16T16:00" } as Parameters<typeof mealText>[1];
   const { dishes, open, out } = mealList(s, "t");
   expect([dishes.map((x) => x.m.id), open.map((x) => x.id), out.map((x) => x.id)]).toEqual([["a"], ["c"], ["b"]]);
-  expect(mealText(s, ev)).toBe("Essen Test, Samstag, 16. Januar, 16:00 Uhr\n\nA: Gericht a\n\nZusammen: 1 Gericht");
+  expect(mealText(s, ev)).toBe("Essen KC Test\nSamstag, 16. Januar, 16-19 Uhr\n\n1x Gericht a\n\nZusammen: 1 Gericht");
+  const more = { ...s, members: ["a", "b", "c", "e"].map((x) => m(x)), rsvps: [], meals: [["a", "Currywurst"], ["b", "Schnitzel mit Pommes"], ["c", "schnitzel  mit pommes "], ["e", "Schnitzel"]].map(([member_id, dish]) => ({ event_id: "t", member_id, dish })) } as unknown as typeof s;
+  expect(mealText(more, { ...ev, starts_at: "2027-01-16T18:30" }).split("\n")).toEqual(["Essen KC Test", "Samstag, 16. Januar, 18:30-21:30 Uhr", "", "2x Schnitzel mit Pommes", "1x Currywurst", "1x Schnitzel", "", "Zusammen: 4 Gerichte"]);
   expect(mealDeadline({ ...ev, starts_at: "2027-01-05T16:00" })).toBe("2026-12-29");
 });

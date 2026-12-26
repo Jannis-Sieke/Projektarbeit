@@ -251,9 +251,17 @@ export function mealList(s: Pick<State, "members" | "rsvps" | "meals">, eventId:
   return { dishes: here.filter((m) => dish.has(m.id)).map((m) => ({ m, dish: dish.get(m.id)! })), open: here.filter((m) => !dish.has(m.id)), out: active.filter((m) => no.has(m.id)) };
 }
 
-/** Text zum Weiterschicken an das Lokal. */
+/** "16-19 Uhr": Beginn und drei Stunden später, Minuten nur, wenn es welche gibt. */
+const mealTime = (start: string) => {
+  const [h, m] = start.split(":").map(Number) as [number, number], at = (n: number) => `${n % 24}${m ? `:${String(m).padStart(2, "0")}` : ""}`;
+  return `${at(h)}-${at(h + 3)} Uhr`;
+};
+
+/** Text für das Lokal: ohne Namen, gleiche Gerichte gezählt. Groß- und Kleinschreibung und doppelte Leerzeichen sind egal. */
 export function mealText(s: Pick<State, "members" | "rsvps" | "meals" | "club">, ev: ClubEvent) {
-  const { dishes } = mealList(s, ev.id);
+  const { dishes } = mealList(s, ev.id), clean = (d: string) => d.trim().replace(/\s+/g, " ");
   const day = new Intl.DateTimeFormat("de-DE", { weekday: "long", day: "numeric", month: "long", timeZone: "UTC" }).format(new Date(`${ev.starts_at.slice(0, 10)}T12:00:00Z`));
-  return [`Essen ${s.club.name}, ${day}, ${ev.starts_at.slice(11)} Uhr`, "", ...dishes.map(({ m, dish }) => `${m.name}: ${dish}`), "", `Zusammen: ${dishes.length} ${dishes.length === 1 ? "Gericht" : "Gerichte"}`].join("\n");
+  const counted = [...Map.groupBy(dishes, (x) => clean(x.dish).toLocaleLowerCase("de"))].map(([, list]) => ({ n: list.length, dish: clean(list[0]!.dish) }))
+    .sort((a, b) => b.n - a.n || a.dish.localeCompare(b.dish, "de"));
+  return [`Essen KC ${s.club.name}`, `${day}, ${mealTime(ev.starts_at.slice(11))}`, "", ...counted.map((x) => `${x.n}x ${x.dish}`), "", `Zusammen: ${dishes.length} ${dishes.length === 1 ? "Gericht" : "Gerichte"}`].join("\n");
 }

@@ -68,7 +68,7 @@ function build(): State {
     }
     if (k === -6) add({ kind: "ausgabe", label: "Kegeltour", cents: 210000, date: at(saturday + 28 * k + 14) });
   }
-  const dishes = ["Schnitzel mit Pommes", "Currywurst", "Salat mit Hähnchen", "Jägerschnitzel mit Kroketten", "Flammkuchen"];
+  const dishes = ["Schnitzel mit Pommes", "Currywurst", "Salat mit Hähnchen", "Schnitzel mit Pommes", "Flammkuchen"];
   const evening = (id: string, from: Member[]) => from.forEach((m, i) => s.meals.push({ event_id: id, member_id: m.id, dish: dishes[i % dishes.length]! }));
   evening("t14", members.filter((m) => m.id !== owner && s.rsvps.some((r) => r.event_id === "t14" && r.member_id === m.id && r.status === "ja")).slice(0, 5));
   evening("t13", members);
