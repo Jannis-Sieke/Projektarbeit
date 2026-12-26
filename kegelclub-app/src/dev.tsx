@@ -48,16 +48,18 @@ function StatusEditor({ status, onDone }: { status?: Status; onDone: () => void 
   const [color, setColor] = useState(status?.color ?? s.statuses.length % 8);
   const [fines, setFines] = useState(status?.fines ?? 0);
   const [cash, setCash] = useState(status?.cash ?? 0);
+  const [meals, setMeals] = useState(status?.meals ?? 0);
   const used = s.members.filter((m) => m.status_ids.includes(id)).length;
   return (
-    <Form label="Status speichern" disabled={!name.trim()} onSubmit={async () => { if (await save("PUT", `statuses/${id}`, { name, color, fines, cash }, "Status gespeichert")) onDone(); }}
+    <Form label="Status speichern" disabled={!name.trim()} onSubmit={async () => { if (await save("PUT", `statuses/${id}`, { name, color, fines, cash, meals }, "Status gespeichert")) onDone(); }}
       extra={status ? <button type="button" onClick={async () => { if (await save("DELETE", `statuses/${id}`, {}, `Status „${status.name}“ gelöscht`)) onDone(); }}>{used ? `Löschen (${used} betroffen)` : "Löschen"}</button> : <button type="button" onClick={onDone}>Abbrechen</button>}>
       <Field label="Bezeichnung"><input id="st-name" maxLength={30} value={name} onChange={(e) => setName(e.target.value)} placeholder="Zum Beispiel Vorstand" /></Field>
       <div className="swatches" role="group" aria-label="Farbe">{[0, 1, 2, 3, 4, 5, 6, 7].map((c) => (
-        <button type="button" key={c} aria-pressed={c === color} aria-label={`Farbe ${c + 1}`} onClick={() => setColor(c)}><Badge status={{ id: "", name: name || "Aa", color: c, fines: 0, cash: 0 }} /></button>
+        <button type="button" key={c} aria-pressed={c === color} aria-label={`Farbe ${c + 1}`} onClick={() => setColor(c)}><Badge status={{ id: "", name: name || "Aa", color: c, fines: 0, cash: 0, meals: 0 }} /></button>
       ))}</div>
       <label className="switch"><input id="st-fines" type="checkbox" checked={!!fines} onChange={(e) => setFines(Number(e.target.checked))} /><span><b>Darf Strafen eintragen</b>Und auch wieder löschen. Ohne einen solchen Status kannst nur du das.</span></label>
       <label className="switch"><input id="st-cash" type="checkbox" checked={!!cash} onChange={(e) => setCash(Number(e.target.checked))} /><span><b>Prüft Zahlungen</b>Bestätigt gemeldete Zahlungen und trägt selbst welche ein.</span></label>
+      <label className="switch"><input id="st-meals" type="checkbox" checked={!!meals} onChange={(e) => setMeals(Number(e.target.checked))} /><span><b>Kopiert die Essensliste</b>Sehen können sie alle.</span></label>
     </Form>
   );
 }
@@ -117,7 +119,7 @@ export function DevSheet({ onClose }: { onClose: () => void }) {
         ))}</ul>
       </>}
       {part === "status" && (edit !== null ? <StatusEditor key={edit} status={s.statuses.find((x) => x.id === edit)} onDone={() => setEdit(null)} /> : <>
-        <ul className="rows">{s.statuses.map((x) => <li key={x.id}><div><Badge status={x} /><span>{s.members.filter((m) => m.status_ids.includes(x.id) && m.active).length} Spieler{!!x.fines && ", trägt Strafen ein"}{!!x.cash && ", prüft Zahlungen"}</span></div>
+        <ul className="rows">{s.statuses.map((x) => <li key={x.id}><div><Badge status={x} /><span>{s.members.filter((m) => m.status_ids.includes(x.id) && m.active).length} Spieler{!!x.fines && ", trägt Strafen ein"}{!!x.cash && ", prüft Zahlungen"}{!!x.meals && ", kopiert die Essensliste"}</span></div>
           <button type="button" className="quiet" aria-label={`${x.name} bearbeiten`} onClick={() => setEdit(x.id)}>Bearbeiten</button></li>)}</ul>
         <button type="button" className="wide" onClick={() => setEdit("")}>Neuer Status</button>
       </>)}

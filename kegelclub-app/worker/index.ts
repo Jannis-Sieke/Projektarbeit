@@ -186,19 +186,20 @@ async function handle(req: Request, env: Env): Promise<Response> {
         db.prepare("SELECT * FROM penalties ORDER BY rowid"),
         db.prepare("SELECT * FROM events ORDER BY starts_at"),
         db.prepare("SELECT * FROM rsvps"),
+        db.prepare("SELECT * FROM meals"),
         db.prepare("SELECT id, kind, member_id, event_id, penalty_id, label, qty, cents, date, created_by, cause_id, group_id FROM entries WHERE voided_at IS NULL ORDER BY date DESC, created_at DESC, rowid DESC"),
         db.prepare("SELECT * FROM statuses ORDER BY rowid"),
         db.prepare("SELECT id, member_id, cents, date, note, state, reason, checked_by FROM payments WHERE (? = 1 OR member_id = ?) AND (state = 'offen' OR checked_at > ?) ORDER BY rowid DESC")
           .bind(Number(mayCash), me.id, new Date(Date.now() - 60 * 864e5).toISOString()),
       ]);
-      const [club, members, penalties, events, rsvps, entries, statuses, payments] = r.map((x) => x.results);
+      const [club, members, penalties, events, rsvps, meals, entries, statuses, payments] = r.map((x) => x.results);
       for (const m of members!) {
         m.status_ids = JSON.parse(m.status_ids);
         if (me.role !== "admin" && m.id !== me.id) m.email = "";
       }
       const { has_dev, ...info } = club![0];
       const devState = !isOwner ? null : !has_dev ? "neu" : me.dev_until < Date.now() ? "zu" : "offen";
-      return json({ me: me.id, dev: devState, statuses, club: info, members, penalties, events, rsvps, entries, payments });
+      return json({ me: me.id, dev: devState, statuses, club: info, members, penalties, events, rsvps, meals, entries, payments });
     }
 
     // --- Eigenes Profil ---
@@ -306,7 +307,18 @@ async function handle(req: Request, env: Env): Promise<Response> {
         if (ev && ev.starts_at.slice(0, 10) < today()) throw new Fail(403, "Der Termin ist schon vorbei.");
       }
       await db.prepare("INSERT INTO rsvps VALUES (?, ?, ?) ON CONFLICT (event_id, member_id) DO UPDATE SET status = excluded.status")
-        .bind(eventId, memberId, oneOf(b, "status", ["ja", "nein", "offen"] as const)).run();
+        .bind(eventId, memberId, oneOf(b, "status", ["ja", "nein"] as const)).run();
+      return json({ ok: true });
+    }
+
+    // Immer das eigene Gericht, eine fremde Mitglieds-ID nimmt der Server gar nicht erst an.
+    case "PUT meals": {
+      const eventId = id(rawId), dish = str(b, "dish", 80, true);
+      const ev = await db.prepare("SELECT starts_at, cancelled FROM events WHERE id = ?").bind(eventId).first<{ starts_at: string; cancelled: number }>();
+      if (!ev || ev.cancelled) throw new Fail(404, "Diesen Termin gibt es nicht mehr.");
+      if (ev.starts_at.slice(0, 10) < today()) throw new Fail(403, "Der Termin ist schon vorbei.");
+      await (dish ? db.prepare("INSERT INTO meals (event_id, member_id, dish) VALUES (?, ?, ?) ON CONFLICT (event_id, member_id) DO UPDATE SET dish = excluded.dish").bind(eventId, me.id, dish)
+        : db.prepare("DELETE FROM meals WHERE event_id = ? AND member_id = ?").bind(eventId, me.id)).run();
       return json({ ok: true });
     }
 
@@ -420,8 +432,8 @@ async function handle(req: Request, env: Env): Promise<Response> {
     }
     case "PUT statuses":
       dev();
-      await db.prepare("INSERT INTO statuses (id, name, color, fines, cash) VALUES (?, ?, ?, ?, ?) ON CONFLICT (id) DO UPDATE SET name = excluded.name, color = excluded.color, fines = excluded.fines, cash = excluded.cash")
-        .bind(id(rawId), str(b, "name", 30), int(b, "color", 0, 7), int(b, "fines", 0, 1), int(b, "cash", 0, 1)).run();
+      await db.prepare("INSERT INTO statuses (id, name, color, fines, cash, meals) VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT (id) DO UPDATE SET name = excluded.name, color = excluded.color, fines = excluded.fines, cash = excluded.cash, meals = excluded.meals")
+        .bind(id(rawId), str(b, "name", 30), int(b, "color", 0, 7), int(b, "fines", 0, 1), int(b, "cash", 0, 1), int(b, "meals", 0, 1)).run();
       return json({ ok: true });
     case "DELETE statuses":
       dev();
@@ -441,7 +453,7 @@ async function handle(req: Request, env: Env): Promise<Response> {
         if (!Array.isArray(v) || v.length > 2000 || v.some((x) => !x || typeof x !== "object")) throw new Fail(400, `In der Datei fehlt: ${key}`);
         return v as Body[];
       };
-      const statuses = list("statuses").map((x) => ({ id: id(x.id), name: str(x, "name", 30), color: int(x, "color", 0, 7), fines: x.fines === undefined ? rightsByName(String(x.name)).fines : int(x, "fines", 0, 1), cash: x.cash === undefined ? rightsByName(String(x.name)).cash : int(x, "cash", 0, 1) }));
+      const statuses = list("statuses").map((x) => ({ id: id(x.id), name: str(x, "name", 30), color: int(x, "color", 0, 7), fines: x.fines === undefined ? rightsByName(String(x.name)).fines : int(x, "fines", 0, 1), cash: x.cash === undefined ? rightsByName(String(x.name)).cash : int(x, "cash", 0, 1), meals: x.meals === undefined ? rightsByName(String(x.name)).meals : int(x, "meals", 0, 1) }));
       const penalties = list("penalties").map((x) => ({ id: id(x.id), name: str(x, "name"), cents: int(x, "cents", 1, 1_000_000), scope: oneOf(x, "scope", SCOPES), slip: int(x, "slip", 0, 999) }));
       const members = list("members").map((x) => ({
         id: id(x.id), name: str(x, "name", 40), real_name: str(x, "real_name", 60, true), role: oneOf(x, "role", ROLES), status_ids: idList(x.status_ids), joined: when(x, "joined", false), slip: int(x, "slip", 0, 999),
@@ -456,7 +468,7 @@ async function handle(req: Request, env: Env): Promise<Response> {
         ...(b.name === undefined ? [] : [db.prepare("UPDATE club SET name = ?, dues_cents = ?, info = ?").bind(str(b, "name"), int(b, "dues_cents", 0, 1_000_000), str(b, "info", 4000, true))]),
         // Einen schon hinterlegten Empfänger ersetzt der Import nie. Das geht nur von Hand.
         ...(paypal ? [db.prepare("UPDATE club SET paypal = ? WHERE paypal = ''").bind(paypal)] : []),
-        db.prepare("INSERT INTO statuses (id, name, color, fines, cash) SELECT value ->> 'id', value ->> 'name', value ->> 'color', value ->> 'fines', value ->> 'cash' FROM json_each(?) WHERE true ON CONFLICT DO NOTHING").bind(JSON.stringify(statuses)),
+        db.prepare("INSERT INTO statuses (id, name, color, fines, cash, meals) SELECT value ->> 'id', value ->> 'name', value ->> 'color', value ->> 'fines', value ->> 'cash', value ->> 'meals' FROM json_each(?) WHERE true ON CONFLICT DO NOTHING").bind(JSON.stringify(statuses)),
         db.prepare("INSERT INTO penalties (id, name, cents, scope, slip) SELECT value ->> 'id', value ->> 'name', value ->> 'cents', value ->> 'scope', value ->> 'slip' FROM json_each(?) WHERE true ON CONFLICT DO NOTHING").bind(JSON.stringify(penalties)),
         db.prepare("INSERT INTO members (id, name, real_name, role, joined, slip, birthday, email) SELECT value ->> 'id', value ->> 'name', value ->> 'real_name', value ->> 'role', value ->> 'joined', value ->> 'slip', value ->> 'birthday', value ->> 'email' FROM json_each(?) WHERE true ON CONFLICT DO NOTHING")
           .bind(JSON.stringify(members.filter((m) => !m.owner))),

@@ -366,3 +366,10 @@ main[data-dir="swipe"] :not(.bubbles i, .pins *) { animation: none !important }
 .paypal { display: grid; gap: 10px } .paypal button, .paypal .button { width: 100%; justify-content: center; background: var(--soft); border-color: var(--accent); color: var(--ink); text-decoration: none }
 .paypal .copy { display: grid; gap: 6px } .copy p { font-size: 13px; color: var(--dim) }
 .paypal .copy button { display: flex; align-items: center; gap: 10px; background: none; border-color: var(--line); font-weight: 400 } .copy small { min-width: 68px; text-align: start; color: var(--dim) } .copy span { margin-inline-start: auto; font-size: 13px; color: var(--link) }
+
+/* Essensliste */
+.meal h2 { display: flex; align-items: center; gap: 8px } .meal h2 svg { flex: none; width: 20px; height: 20px; color: var(--accent) } div.meal { display: grid; gap: 16px } .meal h2 { margin: 0 }
+.deadline { justify-self: start; padding: 6px 12px; border-radius: 99px; background: var(--soft); font-size: 14px; color: var(--dim) } .deadline b { color: var(--ink) } .deadline.late { border-radius: 10px; color: var(--ink) }
+.dish { display: grid; gap: 8px } .dish > label { font-size: 14px; font-weight: 550 } .dish > div { position: relative; display: flex; gap: 8px } .dish input { flex: 1; min-width: 0 }
+.dish .ok { display: flex; align-items: center; gap: 4px; font-size: 14px; color: var(--accent) } .dish .ok svg { width: 18px; height: 18px } .dish .again { justify-self: start; max-width: 100%; min-height: 38px; padding: 6px 13px; border-style: dashed; font-size: 14px; text-align: start }
+.menu { display: grid; gap: 8px } .menu li { display: flex; align-items: center; gap: 12px; padding: 10px 12px; border-radius: 10px; background: var(--soft) } .menu li.me { outline: 1px solid var(--accent) } .menu span:last-child { display: grid; min-width: 0; line-height: 1.35 } .menu b { overflow-wrap: anywhere } .menu small { font-size: 13px; color: var(--dim) }

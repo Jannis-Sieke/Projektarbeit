@@ -7,7 +7,7 @@ interface ClubFile { paypal?: string; events?: { starts_at: string }[]; name: st
 // Ohne lokale Clubdatei zeigt der Entwurf erfundene Personen.
 const sample: ClubFile = {
   name: "Gut Holz 09", dues_cents: 1000, info: "Beginn: jeden vierten Samstag um 16 Uhr",
-  statuses: [{ id: "vorstand", name: "Vorstand", color: 2, fines: 0, cash: 0 }, { id: "schrift", name: "Schriftführer", color: 6, fines: 1, cash: 0 }, { id: "mitglied", name: "Mitglied", color: 5, fines: 0, cash: 0 }],
+  statuses: [{ id: "vorstand", name: "Vorstand", color: 2, fines: 0, cash: 0, meals: 0 }, { id: "schrift", name: "Schriftführer", color: 6, fines: 1, cash: 0, meals: 0 }, { id: "mitglied", name: "Mitglied", color: 5, fines: 0, cash: 0, meals: 0 }],
   penalties: ([["Gossenball", 50, "einer"], ["Klingeln", 100, "einer"], ["Zu spät", 200, "einer"], ["Kranzwurf", 500, "andere"], ["Unentschuldigtes Fehlen", 2000, "einer"]] as const)
     .map(([name, cents, scope], i) => ({ id: `p${i}`, name, cents, scope, active: 1, slip: 0 })),
   members: ["Andrea", "Bernd", "Claudia", "Dieter", "Frank", "Heike", "Jörg", "Kalle"].map((name, i) => ({
@@ -24,7 +24,7 @@ const owner = club.members.find((m) => m.owner)!.id;
 function build(): State {
   const members = club.members.map(({ owner: _, ...m }) => ({ ...m, birthday: m.birthday ?? "", email: "", photo: "", claimed: 1, active: 1 })).sort((a, b) => a.name.localeCompare(b.name, "de"));
   const penalties = club.penalties.map((p) => ({ ...p, active: 1 }));
-  const s: State = { me: "", dev: "neu", club: { name: club.name, dues_cents: club.dues_cents, owner_id: owner, info: club.info, paypal: club.paypal ?? "Beispiel", join: 0 }, statuses: club.statuses.map((x) => ({ ...x, ...rightsByName(x.name) })), members, penalties, events: [], rsvps: [], entries: [], payments: [] };
+  const s: State = { me: "", dev: "neu", club: { name: club.name, dues_cents: club.dues_cents, owner_id: owner, info: club.info, paypal: club.paypal ?? "Beispiel", join: 0 }, statuses: club.statuses.map((x) => ({ ...x, ...rightsByName(x.name) })), members, penalties, events: [], rsvps: [], meals: [], entries: [], payments: [] };
   let n = 0;
   const luck = members.map(() => 0.5 + rnd() * 1.3);
   const book = (list: NewEntry[]) => s.entries.push(...list.map((e) => ({ ...e, id: `e${n++}`, created_by: owner })));
@@ -68,6 +68,10 @@ function build(): State {
     }
     if (k === -6) add({ kind: "ausgabe", label: "Kegeltour", cents: 210000, date: at(saturday + 28 * k + 14) });
   }
+  const dishes = ["Schnitzel mit Pommes", "Currywurst", "Salat mit Hähnchen", "Jägerschnitzel mit Kroketten", "Flammkuchen"];
+  const evening = (id: string, from: Member[]) => from.forEach((m, i) => s.meals.push({ event_id: id, member_id: m.id, dish: dishes[i % dishes.length]! }));
+  evening("t14", members.filter((m) => m.id !== owner && s.rsvps.some((r) => r.event_id === "t14" && r.member_id === m.id && r.status === "ja")).slice(0, 5));
+  evening("t13", members);
   const owed = balances(s.entries), someone = members.filter((m) => m.id !== owner && (owed.get(m.id) ?? 0) > 0);
   s.payments = someone.slice(0, 2).map((m, i) => ({ id: `z${i}`, member_id: m.id, cents: i ? Math.max(50, owed.get(m.id)! - 500) : owed.get(m.id)!, date: at(-1 - i), note: "", state: "offen", reason: "", checked_by: null }));
   s.entries.reverse().sort((a, b) => b.date.localeCompare(a.date));
@@ -108,6 +112,8 @@ export const call: Call = async (method, path, body: any) => {
     else if (voided.has(id)) { s.entries.push(voided.get(id)!); voided.delete(id); }
   } else if (what === "rsvps") {
     s.rsvps = [...s.rsvps.filter((r) => r.event_id !== id || r.member_id !== body.member_id), { event_id: id, ...body }];
+  } else if (what === "meals") {
+    s.meals = [...s.meals.filter((x) => x.event_id !== id || x.member_id !== s.me), ...(body.dish ? [{ event_id: id, member_id: s.me, dish: body.dish }] : [])];
   } else if (action === "code") return { code: "DEMO-CODE-2345" };
   else if (what === "devsalt") return { salt: "entwurf" };
   else if (what === "devset") { key = body.key; s.dev = "offen"; }

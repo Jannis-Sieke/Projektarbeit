@@ -5,8 +5,10 @@ export const canWrite = (role: Role) => role === "admin" || role === "pflege";
 export const canFine = (s: State, m: Member) => m.id === s.club.owner_id || s.statuses.some((x) => x.fines && m.status_ids.includes(x.id));
 /** Zahlungen prüft und bucht nur, wer einen Status mit diesem Recht hat, und der Besitzer. */
 export const canCash = (s: State, m: Member) => m.id === s.club.owner_id || s.statuses.some((x) => x.cash && m.status_ids.includes(x.id));
-/** Clubdateien ohne eigene Angabe: Diese beiden Status bringen ihre Funktion mit. */
-export const rightsByName = (name: string) => ({ fines: Number(name === "Schriftführer"), cash: Number(name === "Kassenwart") });
+/** Clubdateien ohne eigene Angabe: Diese Status bringen ihre Funktion mit. */
+export const rightsByName = (name: string) => ({ fines: Number(name === "Schriftführer"), cash: Number(name === "Kassenwart"), meals: Number(name === "Vorstand") });
+/** Die Essensliste kopiert, wer einen Status mit diesem Recht hat, und der Besitzer. */
+export const canMeals = (s: State, m: Member) => m.id === s.club.owner_id || s.statuses.some((x) => x.meals && m.status_ids.includes(x.id));
 
 /** Gesamtstrafe je Mitglied an einem Abend, mit den einzelnen Strafen dahinter. */
 export function evening(entries: Entry[], eventId: string) {
@@ -237,3 +239,21 @@ export const paypalName = (text: string) =>
  * PayPal nimmt dann die Währung des Empfängerkontos.
  */
 export const paypalLink = (name: string, cents: number) => `https://paypal.me/${name}/${(cents / 100).toFixed(2)}`;
+
+/** Essen soll eine Woche vorher angemeldet sein. */
+export const mealDeadline = (ev: ClubEvent) => new Date(Date.parse(ev.starts_at.slice(0, 10)) - 7 * 864e5).toISOString().slice(0, 10);
+
+/** Essensliste eines Termins. Wer abgesagt hat, isst nicht mit, auch wenn schon ein Gericht eingetragen war. */
+export function mealList(s: Pick<State, "members" | "rsvps" | "meals">, eventId: string) {
+  const no = new Set(s.rsvps.filter((r) => r.event_id === eventId && r.status === "nein").map((r) => r.member_id));
+  const dish = new Map(s.meals.filter((x) => x.event_id === eventId).map((x) => [x.member_id, x.dish]));
+  const active = s.members.filter((m) => m.active), here = active.filter((m) => !no.has(m.id));
+  return { dishes: here.filter((m) => dish.has(m.id)).map((m) => ({ m, dish: dish.get(m.id)! })), open: here.filter((m) => !dish.has(m.id)), out: active.filter((m) => no.has(m.id)) };
+}
+
+/** Text zum Weiterschicken an das Lokal. */
+export function mealText(s: Pick<State, "members" | "rsvps" | "meals" | "club">, ev: ClubEvent) {
+  const { dishes } = mealList(s, ev.id);
+  const day = new Intl.DateTimeFormat("de-DE", { weekday: "long", day: "numeric", month: "long", timeZone: "UTC" }).format(new Date(`${ev.starts_at.slice(0, 10)}T12:00:00Z`));
+  return [`Essen ${s.club.name}, ${day}, ${ev.starts_at.slice(11)} Uhr`, "", ...dishes.map(({ m, dish }) => `${m.name}: ${dish}`), "", `Zusammen: ${dishes.length} ${dishes.length === 1 ? "Gericht" : "Gerichte"}`].join("\n");
+}

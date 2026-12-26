@@ -1,9 +1,10 @@
 import { useState, type ReactNode } from "react";
-import { birthdays, canCash, canFine, needsSettle, tracked, attendance, balances, byMonth, byPenalty, cash, cashHistory, euro, pastEvenings, penaltiesIn, priciest, ranking, specials, today, years } from "../shared/logic.ts";
+import { birthdays, canCash, canFine, mealList, needsSettle, tracked, attendance, balances, byMonth, byPenalty, cash, cashHistory, euro, pastEvenings, penaltiesIn, priciest, ranking, specials, today, years } from "../shared/logic.ts";
 import type { ClubEvent, Entry, EntryKind, RsvpStatus } from "../shared/types.ts";
 import { call, isDemo } from "./api.ts";
 import { Avatar, Count, Faces, MiniColumns, MiniLine, Bubbles, LiveLogo, PinRow, Podium } from "./live.tsx";
 import { Checks, EveningAll, MyEvening, MyPayment } from "./pay.tsx";
+import { MealCard, MealPage, cutlery, useMealEvent } from "./meals.tsx";
 import { EntryList } from "./sheets.tsx";
 import { Columns, Heat, Line } from "./charts.tsx";
 import { Badges, Bars, Choice, EditButton, Icon, Top, dayLong, dayMonth, dayParts, dayShort, useClub } from "./ui.tsx";
@@ -17,7 +18,7 @@ const icons = {
   rank: "M4 20v-7h5v7M9 20V5h6v15M15 20v-9h5v9M3 20h18", columns: "M5 20v-7M12 20V4M19 20v-11", coins: "M12 4c4 0 7 1.300 7 3s-3 3-7 3-7-1.300-7-3 3-3 7-3ZM5 7v5c0 1.700 3 3 7 3s7-1.300 7-3V7M5 12v5c0 1.700 3 3 7 3s7-1.300 7-3v-5",
   grid: "M4 4h16v16H4ZM4 9.300h16M4 14.700h16M9.300 4v16M14.700 4v16", star: "M12 4l2.500 5 5.500.8-4 3.900 1 5.500-5-2.600-5 2.600 1-5.500-4-3.900 5.500-.8Z",
   check: "M9 11a3 3 0 1 0 0-6 3 3 0 0 0 0 6ZM3 20c0-4 2-6 6-6 1.500 0 2.800.3 3.800.9M14 18l2 2 5-5", people: "M9 11a3 3 0 1 0 0-6 3 3 0 0 0 0 6ZM3 20c0-4 2-6 6-6s6 2 6 6M16 5a3 3 0 0 1 0 6M18 14c2 .7 3 2.700 3 6",
-  rules: "M6 3h9l4 4v14H6ZM15 3v4h4M9 12h7M9 16h7", edit: "M4 20l1-4L16 5l3 3L8 19zM14 7l3 3", lock: "M6 11h12v9H6ZM8 11V8a4 4 0 0 1 8 0v3",
+  rules: "M6 3h9l4 4v14H6ZM15 3v4h4M9 12h7M9 16h7", edit: "M4 20l1-4L16 5l3 3L8 19zM14 7l3 3", meal: cutlery, lock: "M6 11h12v9H6ZM8 11V8a4 4 0 0 1 8 0v3",
 };
 
 /** Kachel: öffnet eine Unterseite (href) oder einen Dialog (onOpen). */
@@ -47,7 +48,7 @@ function Page({ tab, title, sub, parts, extra = [], tools, children }: {
   return <>{children}<Tiles tiles={[...parts.map((p) => ({ ...p, href: `${tab}/${p.id}` })), ...extra]} /></>;
 }
 
-const answers: [RsvpStatus, string][] = [["ja", "Dabei"], ["nein", "Absage"], ["offen", "Unsicher"]];
+const answers: [RsvpStatus, string][] = [["ja", "Dabei"], ["nein", "Raus"]];
 
 function Answer({ ev }: { ev: ClubEvent }) {
   const { s, me, save } = useClub();
@@ -69,10 +70,10 @@ export function Home({ sub }: { sub: string }) {
   const year = today().slice(0, 4);
   const top = ranking(s.members, penaltiesIn(s.entries, year), "").filter((b) => b.value).slice(0, 5);
   const yes = next ? s.rsvps.filter((r) => r.event_id === next.id && r.status === "ja").length : 0;
-  const order = ["ja", "offen", "nein", undefined];
+  const order = ["ja", undefined, "nein"];
   const people = !next ? [] : s.members.map((m) => ({ m, st: s.rsvps.find((r) => r.event_id === next.id && r.member_id === m.id)?.status }))
     .filter(({ m, st }) => m.active || st === "ja").sort((a, b) => order.indexOf(a.st) - order.indexOf(b.st))
-    .map(({ m, st }) => ({ id: m.id, up: st === "ja", text: `${m.name} ${st === "ja" ? "ist dabei" : st === "nein" ? "hat abgesagt" : st === "offen" ? "ist noch unsicher" : "hat noch nicht geantwortet"}` }));
+    .map(({ m, st }) => ({ id: m.id, up: st === "ja", text: `${m.name} ${st === "ja" ? "ist dabei" : st === "nein" ? "ist raus" : "hat noch nicht geantwortet"}` }));
   const last = pastEvenings(s.events, "").at(-1);
   const party = birthdays(s.members, today()).filter((b) => daysTo(b.date) <= 14);
   const parts: Part[] = [
@@ -124,6 +125,7 @@ export function Home({ sub }: { sub: string }) {
             <a className="link" href="#termine/kommende">{yes === 1 ? "1 Zusage" : `${yes} Zusagen`} ansehen</a>
           </> : <p className="hint">Es ist noch kein Termin geplant.</p>}
         </section>
+        <MealCard />
         <MyEvening />
         <MyPayment />
         {!!party.length && <section className="party">{party.map(({ member, date, age }) => (
@@ -208,8 +210,8 @@ function EventRow({ ev, past }: { ev: ClubEvent; past?: boolean }) {
   const status = (id: string) => s.rsvps.find((r) => r.event_id === ev.id && r.member_id === id)?.status;
   const active = s.members.filter((m) => m.active || status(m.id) === "ja");
   const names = (st: RsvpStatus | undefined) => active.filter((m) => status(m.id) === st).map((m) => m.name);
-  const yes = names("ja"), no = names("nein"), unsure = names("offen"), silent = names(undefined);
-  const groups = ([[past ? "dabei" : "zugesagt", yes], [past ? "gefehlt" : "abgesagt", no], ["unsicher", unsure], ["ohne Antwort", silent]] as [string, string[]][]).filter(([, l]) => l.length);
+  const yes = names("ja"), no = names("nein"), silent = names(undefined);
+  const groups = ([["dabei", yes], [past ? "gefehlt" : "raus", no], ["ohne Antwort", silent]] as [string, string[]][]).filter(([, l]) => l.length);
   const { day, month } = dayParts(ev.starts_at);
   return (
     <li className={ev.cancelled ? "event off" : "event"}>
@@ -246,12 +248,13 @@ export function Events({ sub }: { sub: string }) {
   const next = upcoming(s.events);
   const past = s.events.filter((e) => e.starts_at.slice(0, 10) <= today()).reverse();
   const party = birthdays(s.members, today());
-  const first = next.find((e) => !e.cancelled);
+  const first = next.find((e) => !e.cancelled), mealEvent = useMealEvent();
   const unsettled = past.filter((e) => needsSettle(s, e)).length;
   const add = writer && <button type="button" className="primary" onClick={() => open({ type: "event" })}>Neuer Termin</button>;
   const parts: Part[] = [
     { id: "kommende", name: "Kommende Termine", icon: "next", note: `${next.length} geplant`,
       body: next.length ? <ul className="events">{next.map((e) => <EventRow key={e.id} ev={e} past={false} />)}</ul> : <p className="hint">Es ist noch kein Termin geplant.</p> },
+    { id: "essen", name: "Essen", icon: "meal", note: mealEvent ? `${mealList(s, mealEvent.id).dishes.length} Gerichte für ${dayMonth(mealEvent.starts_at)}` : "Noch kein Termin", body: <MealPage /> },
     { id: "vergangene", name: "Vergangene Termine", icon: "past", note: writer && unsettled ? `${unsettled} noch abzurechnen` : `${past.length} Termine`, body: <>
       {past.length ? <ul className="events">{past.slice(0, limit).map((e) => <EventRow key={e.id} ev={e} past />)}</ul> : <p className="hint">Hier erscheinen vergangene Termine.</p>}
       {past.length > limit && <button type="button" onClick={() => setLimit(limit + 8)}>Mehr anzeigen</button>}</> },

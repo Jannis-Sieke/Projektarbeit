@@ -11,7 +11,7 @@ beforeAll(async () => {
   const proxy = await getPlatformProxy<Env>({ persist: false });
   env = { DB: proxy.env.DB, SETUP_KEY: "geheim" };
   dispose = proxy.dispose;
-  const sql = ["0001_start", "0002_entwickler_status", "0003_buergerlicher_name", "0004_mehrere_status", "0005_strafenzettel", "0006_geburtstag_email", "0007_profile", "0008_strafen_nach_status", "0009_kassenwart", "0010_paypal"].map((f) => readFileSync(`migrations/${f}.sql`, "utf8")).join("\n").replace(/^\s*--.*$/gm, "");
+  const sql = ["0001_start", "0002_entwickler_status", "0003_buergerlicher_name", "0004_mehrere_status", "0005_strafenzettel", "0006_geburtstag_email", "0007_profile", "0008_strafen_nach_status", "0009_kassenwart", "0010_paypal", "0011_essen"].map((f) => readFileSync(`migrations/${f}.sql`, "utf8")).join("\n").replace(/^\s*--.*$/gm, "");
   await env.DB.batch(sql.split(";").filter((s) => s.trim()).map((s) => env.DB.prepare(s)));
 });
 afterAll(() => dispose());
@@ -98,17 +98,17 @@ test("Entwicklerbereich: nur Besitzer, nur mit Passwort, Sperre nach fünf Fehlv
   expect((await state(writer)).dev).toBeNull();
   expect((await call(writer, "POST", "devset", { key })).status).toBe(403);
   expect((await call(admin, "POST", "devset", { key })).status).toBe(200);
-  expect((await call(admin, "PUT", "statuses/vorstand", { name: "Vorstand", color: 1, fines: 0, cash: 0 })).status).toBe(200);
+  expect((await call(admin, "PUT", "statuses/vorstand", { name: "Vorstand", color: 1, fines: 0, cash: 0, meals: 0 })).status).toBe(200);
   expect((await call(admin, "PUT", "roles/kasse", boss)).status).toBe(400); // Status "kasse" fehlt noch, nichts wird gespeichert
   expect((await state(bernd)).members.find((m) => m.id === "kasse")).toMatchObject({ role: "pflege", status_ids: [] });
-  await call(admin, "PUT", "statuses/kasse", { name: "Kassenwart", color: 7, fines: 0, cash: 0 });
+  await call(admin, "PUT", "statuses/kasse", { name: "Kassenwart", color: 7, fines: 0, cash: 0, meals: 0 });
   expect((await call(admin, "PUT", "roles/kasse", boss)).status).toBe(200);
   expect((await state(bernd)).members.find((m) => m.id === "kasse")).toMatchObject(boss);
 
   // Ein zweiter Admin kommt weder in den Bereich noch an das Konto des Besitzers.
   const me = (await state(admin)).me;
   expect((await call(writer, "PUT", "roles/bernd", boss)).status).toBe(403);
-  expect((await call(writer, "PUT", "statuses/x", { name: "X", color: 1, fines: 1, cash: 0 })).status).toBe(403);
+  expect((await call(writer, "PUT", "statuses/x", { name: "X", color: 1, fines: 1, cash: 0, meals: 0 })).status).toBe(403);
   expect((await call(writer, "POST", `members/${me}/code`, {})).status).toBe(403);
   expect((await call(writer, "PUT", `members/${me}`, member("Weg", 0))).status).toBe(403);
   expect((await call(writer, "POST", "devopen", { key })).status).toBe(403);
@@ -227,10 +227,10 @@ test("Strafen trägt nur ein, wer den passenden Status hat, und den vergibt nur 
   // Den Status bekommt man nur vom Besitzer, und nur bei offenem Entwicklerbereich.
   const give = { role: "mitglied", status_ids: ["schrift"] };
   for (const c of [frida, writer]) {
-    expect((await call(c, "PUT", "statuses/schrift", { name: "Schriftführer", color: 6, fines: 1, cash: 0 })).status).toBe(403);
+    expect((await call(c, "PUT", "statuses/schrift", { name: "Schriftführer", color: 6, fines: 1, cash: 0, meals: 0 })).status).toBe(403);
     expect((await call(c, "PUT", "roles/frida", give)).status).toBe(403);
   }
-  expect((await call(admin, "PUT", "statuses/schrift", { name: "Schriftführer", color: 6, fines: 1, cash: 0 })).status).toBe(200);
+  expect((await call(admin, "PUT", "statuses/schrift", { name: "Schriftführer", color: 6, fines: 1, cash: 0, meals: 0 })).status).toBe(200);
   await call(admin, "POST", "devclose", {});
   expect((await call(admin, "PUT", "roles/frida", give)).status).toBe(403);
   await call(admin, "POST", "devopen", { key: "a".repeat(64) });
@@ -269,7 +269,7 @@ test("Den PayPal-Empfänger ändert nur der Besitzer bei offenem Entwicklerberei
 
 test("Zahlung: Mitglied meldet, Kassenwart bestätigt genau einmal oder lehnt ab", async () => {
   await env.DB.exec("UPDATE members SET role = 'mitglied' WHERE id = 'kasse'");
-  const status = { name: "Kassenwart", color: 3, fines: 0, cash: 1 };
+  const status = { name: "Kassenwart", color: 3, fines: 0, cash: 1, meals: 0 };
   await call(admin, "PUT", "statuses/kw", status);
   // Ein Status mit Funktion geht nur an angemeldete Mitglieder.
   await call(admin, "PUT", "members/gast", member("Gast"));
@@ -302,6 +302,23 @@ test("Zahlung: Mitglied meldet, Kassenwart bestätigt genau einmal oder lehnt ab
   expect([await post(fine("k1", { kind: "zahlung" })), await post(fine("k2")), await post(fine("k3", { kind: "ausgabe", member_id: null }))]).toEqual([200, 403, 403]);
   await call(admin, "PUT", "roles/kasse", { role: "mitglied", status_ids: [] });
   expect((await state(writer)).payments).toEqual([]);
+});
+
+test("Essen: Jeder trägt nur das eigene Gericht ein, nur für kommende Termine", async () => {
+  const event = { title: "Kegelabend", kind: "kegeln", place: "", note: "", cancelled: 0 };
+  for (const [key, x] of [["e1", { starts_at: "2090-01-16T16:00" }], ["e2", { starts_at: "2020-01-16T16:00" }], ["e3", { starts_at: "2090-02-16T16:00", cancelled: 1 }]] as const)
+    expect((await call(admin, "PUT", `events/${key}`, { ...event, ...x })).status).toBe(200);
+  const put = async (c: string, key: string, body: object) => (await call(c, "PUT", `meals/${key}`, body)).status;
+  const list = async () => (await state(writer)).meals.filter((x) => x.event_id === "e1").map((x) => [x.member_id, x.dish]).sort();
+  expect([await put(bernd, "e1", { dish: " Schnitzel " }), await put(bernd, "e2", { dish: "x" }), await put(bernd, "e3", { dish: "x" }), await put(bernd, "fehlt", { dish: "x" }), await put(bernd, "e1", { dish: "x".repeat(81) }), await put("", "e1", { dish: "x" })]).toEqual([200, 403, 404, 404, 400, 401]);
+  // Eine mitgeschickte fremde ID ändert nichts am Gericht der anderen, auch nicht beim Besitzer.
+  await put(admin, "e1", { dish: "Salat", member_id: "bernd" });
+  expect((await list()).map((x) => x[1]).sort()).toEqual(["Salat", "Schnitzel"]);
+  await put(bernd, "e1", { dish: "Currywurst" });
+  expect(await list()).toContainEqual(["bernd", "Currywurst"]);
+  await put(bernd, "e1", { dish: "" });
+  expect((await list()).map((x) => x[1])).toEqual(["Salat"]);
+  expect((await call(bernd, "PUT", "rsvps/e1", { member_id: "bernd", status: "offen" })).status).toBe(400);
 });
 
 test("Admin kann sich nicht aussperren, Ehemalige verlieren den Zugang", async () => {

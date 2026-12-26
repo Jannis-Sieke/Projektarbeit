@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { evening, paypalLink, paypalName, attendance, balances, birthdays, byMonth, cash, cashHistory, fineEntries, parseEuro, priciest, ranking, settle, slipColumns, slipRows, specials } from "../shared/logic.ts";
+import { evening, mealDeadline, mealList, mealText, paypalLink, paypalName, attendance, balances, birthdays, byMonth, cash, cashHistory, fineEntries, parseEuro, priciest, ranking, settle, slipColumns, slipRows, specials } from "../shared/logic.ts";
 import type { ClubEvent, Entry, Member, Penalty } from "../shared/types.ts";
 
 const e = (kind: Entry["kind"], member_id: string | null, cents: number, x: Partial<Entry> = {}): Entry =>
@@ -93,4 +93,15 @@ test("PayPal-Link: nur echte Namen, Betrag mit Punkt und zwei Stellen", () => {
   expect(["paypal.me/KegelClub", "https://www.paypal.me/KegelClub/", "https://www.paypal.com/paypalme/KegelClub", " KegelClub "].map(paypalName)).toEqual(Array(4).fill("KegelClub"));
   expect(["", "a@b.de", "https://boese.example/KegelClub", "paypal.me/x/50", "paypal.me/x?y=1", "https://paypal.me.boese.example/x"].map(paypalName)).toEqual(Array(6).fill(null));
   expect([paypalLink("KegelClub", 1250), paypalLink("KegelClub", 5)]).toEqual(["https://paypal.me/KegelClub/12.50", "https://paypal.me/KegelClub/0.05"]);
+});
+
+test("Essensliste: ohne Abgesagte, Text zum Kopieren, Frist eine Woche vorher", () => {
+  const m = (id: string, active = 1) => ({ id, name: id.toUpperCase(), active });
+  const s = { club: { name: "Test" }, members: [m("a"), m("b"), m("c"), m("d", 0)], rsvps: [{ event_id: "t", member_id: "b", status: "nein" }],
+    meals: ["a", "b", "d"].map((x) => ({ event_id: "t", member_id: x, dish: `Gericht ${x}` })) } as unknown as Parameters<typeof mealText>[0];
+  const ev = { id: "t", starts_at: "2027-01-16T16:00" } as Parameters<typeof mealText>[1];
+  const { dishes, open, out } = mealList(s, "t");
+  expect([dishes.map((x) => x.m.id), open.map((x) => x.id), out.map((x) => x.id)]).toEqual([["a"], ["c"], ["b"]]);
+  expect(mealText(s, ev)).toBe("Essen Test, Samstag, 16. Januar, 16:00 Uhr\n\nA: Gericht a\n\nZusammen: 1 Gericht");
+  expect(mealDeadline({ ...ev, starts_at: "2027-01-05T16:00" })).toBe("2026-12-29");
 });
