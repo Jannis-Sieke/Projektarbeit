@@ -3,6 +3,9 @@
   "name": "kegelclub",
   "main": "worker/index.ts",
   "compatibility_date": "2026-09-01",
+  "workers_dev": true,
+  // Sonst blieben alte Fassungen mit Zugriff auf die echte Datenbank unter eigenen Adressen erreichbar.
+  "preview_urls": false,
   "assets": {
     "directory": "dist",
     "not_found_handling": "single-page-application",
@@ -12,8 +15,8 @@
     {
       "binding": "DB",
       "database_name": "kegelclub",
-      // Nach "npx wrangler d1 create kegelclub" hier die ausgegebene ID eintragen.
-      "database_id": "00000000-0000-0000-0000-000000000000",
+      // Kein Geheimnis: Ohne Zugang zum Cloudflare-Konto lässt sich damit nichts anfangen.
+      "database_id": "5f2863bb-0b4c-4924-b8dd-be8e4937e6c2",
       "migrations_dir": "migrations"
     }
   ]

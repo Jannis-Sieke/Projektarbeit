@@ -26,8 +26,8 @@ Tests: `npm test`
 Du brauchst ein Cloudflare-Konto. Für einen Club sollte der kostenlose Tarif reichen.
 
 1. `npx wrangler login`
-2. `npx wrangler d1 create kegelclub` und die ausgegebene `database_id` in `wrangler.jsonc` eintragen
-3. `npm run deploy`
+2. `npx wrangler d1 create kegelclub --jurisdiction eu` (Daten bleiben in der EU) und die ausgegebene `database_id` in `wrangler.jsonc` eintragen
+3. `npm run deploy` (scheitert der Datei-Upload mit 401, stattdessen `npm run deploy:embed`)
 4. `npx wrangler secret put SETUP_KEY` und einen langen, zufälligen Schlüssel eingeben
 5. Die angezeigte Adresse öffnen, Club mit dem Schlüssel anlegen, dich als Besitzer anmelden
 6. Unter „Club“ den Entwicklerbereich öffnen, Passwort festlegen und unter „System“ die Clubdaten importieren

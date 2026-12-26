@@ -12,7 +12,8 @@
     "test": "vitest run",
     "db:local": "wrangler d1 migrations apply kegelclub --local",
     "db:remote": "wrangler d1 migrations apply kegelclub --remote",
-    "deploy": "npm run build && npm run db:remote && wrangler deploy"
+    "deploy": "npm run build && npm run db:remote && wrangler deploy",
+    "deploy:embed": "npm run build && node scripts/embed.mjs && npm run db:remote && wrangler deploy --config .embed/wrangler.json"
   },
   "dependencies": {
     "@fontsource-variable/figtree": "^6.0.0",
