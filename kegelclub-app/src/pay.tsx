@@ -1,9 +1,35 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { balances, euro, evening, parseEuro, pastEvenings, paypalLink } from "../shared/logic.ts";
 import type { Payment } from "../shared/types.ts";
 import { isDemo } from "./api.ts";
+import { seenIds, setSeen } from "./once.ts";
 import { Avatar } from "./live.tsx";
 import { Dialog, Field, Form, dayShort, plain, useClub } from "./ui.tsx";
+
+// Bleibt bis "Alles klar" oder zum nächsten Öffnen stehen, der Stempel schlägt aber nur einmal auf.
+const news = new Map<string, Set<string>>();
+let hit = "";
+/** Neu gebuchte eigene Zahlungen mit "Bezahlt"-Stempel, je Gerät einmal. */
+export function Paid() {
+  const { s, me } = useClub();
+  const [, again] = useState(0);
+  const key = `bezahlt-${me.id}`, paid = s.entries.filter((e) => e.kind === "zahlung" && e.member_id === me.id), ids = paid.map((e) => e.id);
+  // Beim ersten Öffnen gelten alte Zahlungen als gesehen. Der Entwurf zeigt die letzte, damit man den Stempel sieht.
+  const known = new Set(seenIds(key) ?? (isDemo ? ids.slice(1) : ids)), kept = news.get(me.id);
+  const fresh = paid.filter((e) => kept?.has(e.id) || !known.has(e.id)), now = fresh.map((e) => e.id).join();
+  const all = ids.join();
+  useEffect(() => { news.set(me.id, new Set(now ? now.split(",") : [])); setSeen(key, all ? all.split(",") : []); }, [now, all, key, me.id]);
+  if (!fresh.length) return null;
+  const owed = balances(s.entries).get(me.id) ?? 0;
+  return (
+    <section className="paid">
+      <h2>{fresh.length === 1 ? "Deine Zahlung ist bestätigt" : `${fresh.length} Zahlungen sind bestätigt`}</h2>
+      <p className="sum"><strong>{euro(fresh.reduce((n, e) => n + e.cents, 0))}</strong><span className={hit === me.id + now ? "stamp" : "stamp hit"} onAnimationEnd={() => { hit = me.id + now; }}>Bezahlt</span></p>
+      <p className="hint">{owed > 0 ? `Noch offen: ${euro(owed)}` : "Damit ist bei dir nichts mehr offen."}</p>
+      <button type="button" className="link" onClick={() => { news.delete(me.id); again((n) => n + 1); }}>Alles klar</button>
+    </section>
+  );
+}
 
 /** Eigener offener Betrag und der Stand der gemeldeten Zahlung. */
 export function MyPayment() {
@@ -104,7 +130,7 @@ export function useLastFined() {
 
 /** Eigene Gesamtstrafe vom letzten Abend, aus den einzelnen Strafen summiert. */
 export function MyEvening() {
-  const { s, me } = useClub();
+  const { s, me, open } = useClub();
   const last = useLastFined().at(-1);
   if (!last) return null;
   const mine = evening(s.entries, last.id).find((x) => x.id === me.id), items = mine?.items ?? [];
@@ -113,6 +139,7 @@ export function MyEvening() {
       <h2>Deine Strafen vom {dayShort(last.starts_at)}</h2>
       <p className="figure"><strong>{euro(mine?.total ?? 0)}</strong><span>{items.length ? `Gesamt aus ${count(mine!.count)}` : "Du bist ohne Strafe geblieben"}</span></p>
       {!!items.length && <Items items={items} />}
+      <p className="actions"><button type="button" onClick={() => open({ type: "recap", eventId: last.id })}>Rückblick ansehen</button></p>
       <a className="link" href="#start/abend">Strafen von allen ansehen</a>
     </section>
   );
@@ -123,7 +150,7 @@ const Items = ({ items }: { items: { label: string; qty: number; cents: number }
 
 /** Gesamtstrafe aller Spieler an einem Abend. Antippen zeigt die einzelnen Strafen. */
 export function EveningAll() {
-  const { s } = useClub();
+  const { s, open } = useClub();
   const evenings = useLastFined().reverse();
   const [id, setId] = useState(evenings[0]?.id ?? "");
   if (!evenings.length) return <p className="hint">Hier stehen die Strafen, sobald der Schriftführer sie eingetragen hat.</p>;
@@ -132,6 +159,7 @@ export function EveningAll() {
     <>
       <select id="evening" aria-label="Kegelabend" value={id} onChange={(e) => setId(e.target.value)}>{evenings.map((e) => <option key={e.id} value={e.id}>{e.title}, {dayShort(e.starts_at)}</option>)}</select>
       <p className="figure"><strong>{euro(list.reduce((n, x) => n + x.total, 0))}</strong><span>Zusammen</span></p>
+      {!!list.length && <p className="actions"><button type="button" onClick={() => open({ type: "recap", eventId: id })}>Rückblick ansehen</button></p>}
       <div className="days sums">{list.map((x) => (
         <details key={x.id}><summary><Avatar id={x.id} /><span><b>{x.name}</b><small>{count(x.count)}</small></span><span className="num">{euro(x.total)}</span></summary><Items items={x.items} /></details>))}</div>
     </>

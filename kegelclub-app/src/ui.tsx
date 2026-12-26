@@ -15,6 +15,7 @@ export type Sheet =
   | { type: "profile"; welcome?: boolean }
   | { type: "invite" }
   | { type: "pay" }
+  | { type: "recap"; eventId: string }
   | { type: "dev" }
   | { type: "club" };
 

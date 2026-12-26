@@ -5,7 +5,8 @@ import { workbook } from "../shared/xlsx.ts";
 import type { ClubEvent, Entry, EntryKind, RsvpStatus } from "../shared/types.ts";
 import { call, isDemo } from "./api.ts";
 import { Avatar, Count, Faces, MiniColumns, MiniLine, Bubbles, LiveLogo, PinRow, Podium } from "./live.tsx";
-import { Checks, EveningAll, MyEvening, MyPayment } from "./pay.tsx";
+import { Compare, RecapCard } from "./recap.tsx";
+import { Checks, EveningAll, MyEvening, MyPayment, Paid } from "./pay.tsx";
 import { MealCard, MealPage, cutlery, useMealEvent } from "./meals.tsx";
 import { EntryList } from "./sheets.tsx";
 import { Columns, Heat, Line } from "./charts.tsx";
@@ -74,8 +75,8 @@ export function Home({ sub }: { sub: string }) {
   const yes = next ? s.rsvps.filter((r) => r.event_id === next.id && r.status === "ja").length : 0;
   const order = ["ja", undefined, "nein"];
   const people = !next ? [] : s.members.map((m) => ({ m, st: s.rsvps.find((r) => r.event_id === next.id && r.member_id === m.id)?.status }))
-    .filter(({ m, st }) => m.active || st === "ja").sort((a, b) => order.indexOf(a.st) - order.indexOf(b.st))
-    .map(({ m, st }) => ({ id: m.id, up: st === "ja", text: `${m.name} ${st === "ja" ? "ist dabei" : st === "nein" ? "ist raus" : "hat noch nicht geantwortet"}` }));
+    .filter(({ m, st }) => m.active || st === "ja").sort((a, b) => Number(b.m.id === me.id) - Number(a.m.id === me.id) || order.indexOf(a.st) - order.indexOf(b.st))
+    .map(({ m, st }) => ({ id: m.id, up: st === "ja", out: st === "nein", me: m.id === me.id, text: m.id === me.id ? `Du ${st === "ja" ? "bist dabei" : st === "nein" ? "bist raus" : "hast noch nicht geantwortet"}` : `${m.name} ${st === "ja" ? "ist dabei" : st === "nein" ? "ist raus" : "hat noch nicht geantwortet"}` }));
   const last = pastEvenings(s.events, "").at(-1);
   const party = birthdays(s.members, today()).filter((b) => daysTo(b.date) <= 14);
   const parts: Part[] = [
@@ -117,6 +118,8 @@ export function Home({ sub }: { sub: string }) {
           </section>
         )}
         {waiting > 0 && <section className="todo"><h2>{waiting === 1 ? "Eine Zahlung wartet" : `${waiting} Zahlungen warten`} auf deine Prüfung</h2><a className="link" href="#kasse/pruefen">Jetzt prüfen</a></section>}
+        <Paid />
+        <RecapCard />
         <section className={next ? "hero" : ""}>
           {next && <Bubbles n={11} />}
           <h2>{next ? next.title : "Nächster Termin"}</h2>
@@ -328,6 +331,7 @@ export function Stats({ sub }: { sub: string }) {
             {!!tidy.length && <div><h3>Bravste Runde</h3><p>{winner(tidy)}{euro(Math.round(tidy[0]!.value))} je Abend</p></div>}
             {!!att.length && <div><h3>Dauerbrenner</h3><p>{winner(att)}{att[0]!.value} % der Abende dabei</p></div>}
             {dear && <div><h3>Teuerster Abend</h3><p><b>{dayShort(dear.event.starts_at)}</b>{euro(dear.cents)} Strafen</p></div>}</div> },
+    { id: "vergleich", name: "Vergleich", icon: "people", note: "Zwei Spieler im Duell", body: <Compare year={year} /> },
     { id: "monate", name: "Strafen je Monat", icon: "columns", note: "Verlauf im Jahr", art: year && !!fines.length && <MiniColumns values={months} />, body: !year ? <p className="hint">Wähle oben ein Jahr, um die Monate zu sehen.</p> : !fines.length ? none : <Columns values={months} names={monthNames} format={euro} /> },
     { id: "arten", name: "Wofür gezahlt wird", icon: "coins", note: "Die teuersten Strafen", body: !fines.length ? none : <>
             <Bars stacked bars={kinds.slice(0, allKinds ? undefined : 8)} format={euro} detail={(b) => `${(b as (typeof kinds)[number]).qty}×`} />

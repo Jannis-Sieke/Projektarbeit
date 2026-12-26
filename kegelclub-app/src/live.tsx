@@ -54,7 +54,7 @@ const wobble: Keyframe[] = [{ rotate: "0deg" }, { rotate: "-16deg" }, { rotate: 
 const move = (el: Element | null | undefined, frames: Keyframe[], duration: number) => { if (el && !calm()) el.animate(frames, { duration, easing: ease }); };
 
 /** Ein Kegel je Mitglied, bei einer Zusage leuchtet er. Antippen sagt, wer es ist. */
-export function PinRow({ people }: { people: { id: string; up: boolean; text: string }[] }) {
+export function PinRow({ people }: { people: { id: string; up: boolean; /** Eigener Kegel, steht vorn. */ me?: boolean; /** Hat abgesagt. */ out?: boolean; text: string }[] }) {
   const [sel, setSel] = useState("");
   const yes = people.filter((p) => p.up).length;
   return (
@@ -62,8 +62,8 @@ export function PinRow({ people }: { people: { id: string; up: boolean; text: st
       <div className="pins" role="group" aria-label={`${yes} von ${people.length} haben zugesagt`}>
         {/* Nach Platz statt nach Person, damit nur der neue Kegel aufsteht. */}
         {people.map((p, i) => (
-          <button type="button" key={i} aria-label={p.text} className={p.up ? "up" : ""} aria-pressed={sel === p.id} style={{ "--i": i } as CSSProperties}
-            onClick={(e) => { setSel(p.id); move(e.currentTarget.firstElementChild, wobble, 650); }}><Pin /></button>
+          <button type="button" key={p.me ? "me" : i} aria-label={p.text} className={[p.up && "up", p.me && "me", p.me && p.out && "down"].filter(Boolean).join(" ")} aria-pressed={sel === p.id} style={{ "--i": i } as CSSProperties}
+            onClick={(e) => { setSel(p.id); if (!p.me || !p.out) move(e.currentTarget.firstElementChild, wobble, 650); }}><Pin /></button>
         ))}
       </div>
       <p className="pin-name" role="status">{people.find((p) => p.id === sel)?.text ?? "Tippe auf einen Kegel, um zu sehen, wer es ist."}</p>

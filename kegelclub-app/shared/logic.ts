@@ -265,3 +265,45 @@ export function mealText(s: Pick<State, "members" | "rsvps" | "meals" | "club">,
     .sort((a, b) => b.n - a.n || a.dish.localeCompare(b.dish, "de"));
   return [`Essen KC ${s.club.name}`, `${day}, ${mealTime(ev.starts_at.slice(11))}`, "", ...counted.map((x) => `${x.n}x ${x.dish}`), "", `Zusammen: ${dishes.length} ${dishes.length === 1 ? "Gericht" : "Gerichte"}`].join("\n");
 }
+
+/** Zahlen zum Rückblick auf einen Abend. Übernommene Summen ohne Einzelstrafen zählen nur im Betrag. */
+export function recap(s: Pick<State, "events" | "entries">, eventId: string, me: string) {
+  const fines = s.entries.filter((e) => e.kind === "strafe" && e.member_id), here = fines.filter((e) => e.event_id === eventId);
+  const people = evening(s.entries, eventId).filter((x) => x.total > 0).sort((a, b) => b.total - a.total);
+  const qty = (list: Entry[]) => list.reduce((n, e) => n + (e.penalty_id ? e.qty : 0), 0);
+  const total = sum(here), top = people[0]?.total ?? 0;
+  const day = s.events.find((e) => e.id === eventId)?.starts_at ?? "";
+  const before = pastEvenings(s.events, "").filter((e) => e.starts_at < day && fines.some((f) => f.event_id === e.id)).at(-1);
+  // Was andere für einen Wurf zahlen, ist keine eigene Strafe und zählt hier extra.
+  const own = Map.groupBy(here.filter((e) => e.penalty_id && !e.group_id), (e) => e.penalty_id!);
+  const common = [...own.values()].map((list) => ({ list, qty: qty(list) })).sort((a, b) => b.qty - a.qty)[0];
+  const each = common ? [...Map.groupBy(common.list, (e) => e.member_id!)].map(([id, list]) => ({ id, qty: qty(list) })).sort((a, b) => b.qty - a.qty) : [];
+  const shot = [...Map.groupBy(here.filter((e) => e.group_id && e.cause_id), (e) => e.group_id!).values()].map((l) => ({ id: l[0]!.cause_id!, label: l[0]!.label, cents: sum(l) })).sort((a, b) => b.cents - a.cents)[0];
+  const mine = people.find((x) => x.id === me);
+  return {
+    total, count: qty(here), payers: people.length, average: people.length ? Math.round(total / people.length) : 0,
+    before: before ? sum(fines.filter((e) => e.event_id === before.id)) : null,
+    kings: people.filter((x) => x.total === top).map((x) => x.id), top,
+    often: common && common.qty > 1 ? { label: common.list[0]!.label.replace(/ \(Königspartie\)$/, ""), qty: common.qty, most: each[0]!.qty, ids: each.filter((x) => x.qty === each[0]!.qty).map((x) => x.id) } : null,
+    shot: shot ?? null,
+    mine: mine ? { total: mine.total, count: qty(here.filter((e) => e.member_id === me)), place: 1 + people.filter((x) => x.total > mine.total).length } : null,
+  };
+}
+
+export interface DuelRow { label: string; format: "euro" | "%" | "zahl" | "text"; sides: [DuelSide, DuelSide] }
+interface DuelSide { value: number; note: string }
+/** Zwei Mitglieder im Vergleich. Zeilen ohne Angaben bei beiden fallen weg. */
+export function duel(s: State, ids: [string, string], year: string): DuelRow[] {
+  const all = penaltiesIn(s.entries, year), att = attendance(s.members, pastEvenings(s.events, year), s.rsvps), shots = specials(s.members, all);
+  const [a, b] = ids.map((id) => {
+    const own = all.filter((e) => e.member_id === id);
+    const nights = [...Map.groupBy(own.filter((e) => e.event_id), (e) => e.event_id!).values()].map((l) => ({ cents: sum(l), date: l[0]!.date })).sort((x, y) => y.cents - x.cents);
+    const often = byPenalty(own.filter((e) => e.penalty_id && !e.group_id), s.penalties).sort((x, y) => y.qty - x.qty)[0], was = att.find((x) => x.id === id);
+    return [
+      { value: sum(own), note: "" }, { value: nights.length ? Math.round(nights.reduce((n, x) => n + x.cents, 0) / nights.length) : 0, note: "" }, { value: nights[0]?.cents ?? 0, note: nights[0]?.date ?? "" },
+      { value: was?.value ?? 0, note: was ? `${was.was} von ${was.of}` : "" }, { value: often?.qty ?? 0, note: often?.name ?? "" }, { value: shots.find((x) => x.id === id)?.value ?? 0, note: "" },
+    ];
+  }) as [DuelSide[], DuelSide[]];
+  const rows: [string, DuelRow["format"]][] = [["Strafen gesamt", "euro"], ["Schnitt je Abend mit Strafen", "euro"], ["Teuerster Abend", "euro"], ["Teilnahme", "%"], ["Häufigste Strafe", "text"], ["Kranz und alle Neune", "zahl"]];
+  return rows.map(([label, format], i): DuelRow => ({ label, format, sides: [a[i]!, b[i]!] })).filter((r, i) => i === 0 || r.sides.some((x) => x.value || x.note));
+}

@@ -1,6 +1,6 @@
 import { expect, test } from "vitest";
-import { evening, mealDeadline, mealList, mealText, paypalLink, paypalName, attendance, balances, birthdays, byMonth, cash, cashHistory, fineEntries, parseEuro, priciest, ranking, settle, slipColumns, slipRows, specials } from "../shared/logic.ts";
-import type { ClubEvent, Entry, Member, Penalty } from "../shared/types.ts";
+import { duel, recap, evening, mealDeadline, mealList, mealText, paypalLink, paypalName, attendance, balances, birthdays, byMonth, cash, cashHistory, fineEntries, parseEuro, priciest, ranking, settle, slipColumns, slipRows, specials } from "../shared/logic.ts";
+import type { ClubEvent, Entry, Member, Penalty, State } from "../shared/types.ts";
 
 const e = (kind: Entry["kind"], member_id: string | null, cents: number, x: Partial<Entry> = {}): Entry =>
   ({ id: Math.random().toString(), kind, member_id, cents, qty: 1, label: "x", date: "2026-03-05", event_id: null, penalty_id: null, created_by: "a", cause_id: null, group_id: null, ...x });
@@ -106,4 +106,29 @@ test("Essensliste: ohne Abgesagte, Text zum Kopieren, Frist eine Woche vorher", 
   const more = { ...s, members: ["a", "b", "c", "e"].map((x) => m(x)), rsvps: [], meals: [["a", "Currywurst"], ["b", "Schnitzel mit Pommes"], ["c", "schnitzel  mit pommes "], ["e", "Schnitzel"]].map(([member_id, dish]) => ({ event_id: "t", member_id, dish })) } as unknown as typeof s;
   expect(mealText(more, { ...ev, starts_at: "2027-01-16T18:30" }).split("\n")).toEqual(["Essen KC Test", "Samstag, 16. Januar, 18:30-21:30 Uhr", "", "2x Schnitzel mit Pommes", "1x Currywurst", "1x Schnitzel", "", "Zusammen: 4 Gerichte"]);
   expect(mealDeadline({ ...ev, starts_at: "2027-01-05T16:00" })).toBe("2026-12-29");
+});
+
+const night = (() => {
+  const ev = (id: string, starts_at: string) => ({ id, starts_at, kind: "kegeln", title: "Kegelabend", cancelled: 0 });
+  const f = (member_id: string, event_id: string, cents: number, x: object = {}) => ({ id: "", kind: "strafe", member_id, event_id, cents, qty: 1, label: "Gosse", penalty_id: "g", cause_id: null, group_id: null, date: event_id === "alt" ? "2026-01-01" : "2026-02-01", ...x });
+  const m = (id: string) => ({ id, name: id.toUpperCase(), active: 1, joined: "2020-01-01" });
+  const kranz = { label: "Kranz", penalty_id: "k", cause_id: "a", group_id: "w1" };
+  return { members: ["a", "b", "c", "d"].map(m), penalties: [{ id: "g", name: "Gosse" }], events: [ev("alt", "2026-01-01T16:00"), ev("neu", "2026-02-01T16:00")], rsvps: ["a", "b"].map((id) => ({ event_id: "neu", member_id: id, status: "ja" })),
+    entries: [f("a", "alt", 900, { label: "Summe", penalty_id: null }), f("a", "neu", 150, { qty: 3 }), f("b", "neu", 50), f("b", "neu", 200, kranz), f("c", "neu", 200, kranz), { ...f("c", "neu", 5000), kind: "zahlung" }] } as unknown as State;
+})();
+
+test("Rückblick: Summen, König bei Gleichstand, häufigste Strafe und Wurf", () => {
+  expect(recap(night, "neu", "a")).toEqual({ total: 600, count: 6, payers: 3, average: 200, before: 900, kings: ["b"], top: 250,
+    often: { label: "Gosse", qty: 4, most: 3, ids: ["a"] }, shot: { id: "a", label: "Kranz", cents: 400 }, mine: { total: 150, count: 3, place: 3 } });
+  expect(recap(night, "neu", "d").mine).toBe(null);
+  // Übernommene Summe ohne Einzelstrafen: Betrag ja, Anzahl und häufigste Strafe nein.
+  expect(recap(night, "alt", "a")).toMatchObject({ total: 900, count: 0, before: null, often: null, shot: null, mine: { place: 1 } });
+  const even = { ...night, entries: night.entries.filter((e) => e.group_id) };
+  expect(recap(even, "neu", "b")).toMatchObject({ kings: ["b", "c"], mine: { place: 1 } });
+});
+
+test("Vergleich: beide Seiten, leere Zeilen fallen weg", () => {
+  const rows = Object.fromEntries(duel(night, ["a", "b"], "2026").map((r) => [r.label, r.sides.map((x) => x.value)]));
+  expect(rows).toEqual({ "Strafen gesamt": [1050, 250], "Schnitt je Abend mit Strafen": [525, 250], "Teuerster Abend": [900, 250], Teilnahme: [100, 100], "Häufigste Strafe": [3, 1], "Kranz und alle Neune": [1, 0] });
+  expect(duel(night, ["a", "d"], "2025").map((r) => r.label)).toEqual(["Strafen gesamt"]);
 });

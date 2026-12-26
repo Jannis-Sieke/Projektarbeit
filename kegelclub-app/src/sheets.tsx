@@ -6,6 +6,7 @@ import { Columns } from "./charts.tsx";
 import { DevSheet } from "./dev.tsx";
 import { Avatar, Throw, pinsFor } from "./live.tsx";
 import { PaySheet } from "./pay.tsx";
+import { RecapSheet } from "./recap.tsx";
 import { InviteSheet, PhotoPicker, ProfileSheet } from "./profile.tsx";
 import { SlipSheet } from "./slip.tsx";
 import { SettleSheet } from "./settle.tsx";
@@ -323,6 +324,7 @@ export function Sheets({ sheet, onClose }: { sheet: Sheet; onClose: () => void }
     case "penalty": return <PenaltySheet id={sheet.id} onClose={onClose} />;
     case "profile": return <ProfileSheet welcome={sheet.welcome} onClose={onClose} />;
     case "pay": return <PaySheet onClose={onClose} />;
+    case "recap": return <RecapSheet eventId={sheet.eventId} onClose={onClose} />;
     case "invite": return <InviteSheet onClose={onClose} />;
     case "slip": return <SlipSheet eventId={sheet.eventId} onClose={onClose} />;
     case "settle": return <SettleSheet eventId={sheet.eventId} onClose={onClose} />;
