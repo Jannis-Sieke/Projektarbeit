@@ -1,5 +1,7 @@
 import { useState, type ReactNode } from "react";
 import { birthdays, canCash, canFine, mealList, needsSettle, tracked, attendance, balances, byMonth, byPenalty, cash, cashHistory, euro, pastEvenings, penaltiesIn, priciest, ranking, specials, today, years } from "../shared/logic.ts";
+import { clubSheets } from "../shared/export.ts";
+import { workbook } from "../shared/xlsx.ts";
 import type { ClubEvent, Entry, EntryKind, RsvpStatus } from "../shared/types.ts";
 import { call, isDemo } from "./api.ts";
 import { Avatar, Count, Faces, MiniColumns, MiniLine, Bubbles, LiveLogo, PinRow, Podium } from "./live.tsx";
@@ -18,7 +20,7 @@ const icons = {
   rank: "M4 20v-7h5v7M9 20V5h6v15M15 20v-9h5v9M3 20h18", columns: "M5 20v-7M12 20V4M19 20v-11", coins: "M12 4c4 0 7 1.300 7 3s-3 3-7 3-7-1.300-7-3 3-3 7-3ZM5 7v5c0 1.700 3 3 7 3s7-1.300 7-3V7M5 12v5c0 1.700 3 3 7 3s7-1.300 7-3v-5",
   grid: "M4 4h16v16H4ZM4 9.300h16M4 14.700h16M9.300 4v16M14.700 4v16", star: "M12 4l2.500 5 5.500.8-4 3.900 1 5.500-5-2.600-5 2.600 1-5.500-4-3.900 5.500-.8Z",
   check: "M9 11a3 3 0 1 0 0-6 3 3 0 0 0 0 6ZM3 20c0-4 2-6 6-6 1.500 0 2.800.3 3.800.9M14 18l2 2 5-5", people: "M9 11a3 3 0 1 0 0-6 3 3 0 0 0 0 6ZM3 20c0-4 2-6 6-6s6 2 6 6M16 5a3 3 0 0 1 0 6M18 14c2 .7 3 2.700 3 6",
-  rules: "M6 3h9l4 4v14H6ZM15 3v4h4M9 12h7M9 16h7", edit: "M4 20l1-4L16 5l3 3L8 19zM14 7l3 3", meal: cutlery, lock: "M6 11h12v9H6ZM8 11V8a4 4 0 0 1 8 0v3",
+  rules: "M6 3h9l4 4v14H6ZM15 3v4h4M9 12h7M9 16h7", download: "M12 4v11M7.500 11l4.500 4.500 4.500-4.500M5 20h14", edit: "M4 20l1-4L16 5l3 3L8 19zM14 7l3 3", meal: cutlery, lock: "M6 11h12v9H6ZM8 11V8a4 4 0 0 1 8 0v3",
 };
 
 /** Kachel: öffnet eine Unterseite (href) oder einen Dialog (onOpen). */
@@ -155,6 +157,18 @@ export function Money({ sub }: { sub: string }) {
   const [filter, setFilter] = useState<EntryKind | "">("");
   const [limit, setLimit] = useState(5);
   const [copied, setCopied] = useState("");
+  const [note, setNote] = useState("");
+  const excel = async () => {
+    const file = new File([workbook(clubSheets(s))], `Kasse-${today()}.xlsx`, { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" });
+    try {
+      // Am Handy das Teilen-Menü: Eine App vom Home-Bildschirm kann Dateien oft nicht direkt laden.
+      if (matchMedia("(pointer: coarse)").matches && navigator.canShare?.({ files: [file] })) return await navigator.share({ files: [file] });
+    } catch (e) { if ((e as Error).name === "AbortError") return; }
+    const url = URL.createObjectURL(file);
+    Object.assign(document.createElement("a"), { href: url, download: file.name }).click();
+    setTimeout(() => URL.revokeObjectURL(url), 60_000);
+    setNote("Datei erstellt");
+  };
   const saldo = balances(s.entries);
   const bars = s.members.map((m) => ({ id: m.id, name: m.name, value: saldo.get(m.id) ?? 0 })).sort((a, b) => b.value - a.value);
   const due = bars.filter((b) => b.value > 0), credit = bars.filter((b) => b.value < 0);
@@ -189,7 +203,8 @@ export function Money({ sub }: { sub: string }) {
     { id: "verlauf", name: "Kassenverlauf", icon: "line", note: "Entwicklung als Grafik", art: <MiniLine values={cashHistory(s.entries).map((p) => p.value)} />, body: <Line points={cashHistory(s.entries)} format={euro} /> },
   ];
   return (
-    <Page tab="kasse" title="Kasse" sub={sub} parts={parts} extra={[{ name: "Dein Konto", icon: "list", note: "Strafen und Zahlungen", onOpen: () => open({ type: "member", id: me.id }) }]}>
+    <Page tab="kasse" title="Kasse" sub={sub} parts={parts} extra={[{ name: "Dein Konto", icon: "list", note: "Strafen und Zahlungen", onOpen: () => open({ type: "member", id: me.id }) },
+      ...(mayCash ? [{ name: "Als Excel herunterladen", icon: "download" as const, note: note || "Kasse und offene Beträge", onOpen: () => void excel() }] : [])]}>
       <Top title="Kasse">{(writer || mayCash) && <p className="actions">
         {writer && <button type="button" onClick={() => open({ type: "booking", kind: "beitrag" })}>Beiträge</button>}
         <button type="button" className="primary" onClick={() => open({ type: "booking" })}>Neue Buchung</button>

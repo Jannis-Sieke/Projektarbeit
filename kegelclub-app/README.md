@@ -51,7 +51,8 @@ Die Datei enthält Namen und Beträge und gehört nicht ins Repository.
 
 Der **Status** (etwa Vorstand) ist ein sichtbarer Titel. Jedes Mitglied kann mehrere haben.
 **Strafen** eintragen und löschen darf unabhängig von der Rolle nur, wer einen Status mit diesem Recht hat, und der Besitzer.
-Vorgesehen ist das für den Schriftführer. **Zahlungen** prüft und bucht genauso nur, wer Kassenwart ist. Dazu gehören auch Einnahmen und Ausgaben.
+Vorgesehen ist das für den Schriftführer. **Zahlungen** prüft und bucht genauso nur, wer Kassenwart ist. Dazu gehören auch Einnahmen und Ausgaben
+und die Kasse als Excel-Datei.
 Bezahlt wird nur per PayPal, über den PayPal.Me-Link des Clubs. Danach melden Mitglieder den gesendeten Betrag. Den hinterlegt der Besitzer im Entwicklerbereich. Die App fragt bei PayPal nichts ab. Erst die Bestätigung senkt den offenen Betrag.
 Die Essensliste für den nächsten Kegelabend sehen alle, kopieren kann sie der Vorstand.
 Welcher Status welche Funktion hat, steht beim jeweiligen Status. Vergeben lässt er sich an alle, die sich schon angemeldet haben.
