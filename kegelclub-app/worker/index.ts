@@ -164,7 +164,7 @@ async function handle(req: Request, env: Env): Promise<Response> {
   const fining = () => { if (!mayFine) throw new Fail(403, "Strafen trägt nur der Schriftführer ein."); };
   const cashing = () => { if (!mayCash) throw new Fail(403, "Zahlungen prüft und bucht nur der Kassenwart."); };
   /** Jede Buchungsart hat ihre Zuständigen. */
-  const booking = (kind?: string) => (kind === "strafe" ? fining() : kind === "zahlung" ? cashing() : writer());
+  const booking = (kind?: string) => (kind === "strafe" ? fining() : kind === "zahlung" ? cashing() : mayCash && (kind === "einnahme" || kind === "ausgabe") ? undefined : writer());
   const owner = () => { if (!isOwner) throw new Fail(403, "Dieser Bereich gehört dem Entwickler."); };
   const dev = () => { owner(); if (me.dev_until < Date.now()) throw new Fail(403, "Der Entwicklerbereich ist gesperrt. Gib dein Passwort noch einmal ein."); };
   /** Den Besitzer, andere Admins, Schriftführer und Kassenwart darf nur der Besitzer ändern, sonst könnte man sich mit deren Code anmelden. */

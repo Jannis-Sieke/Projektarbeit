@@ -91,6 +91,9 @@ function FineSheet({ eventId, onClose }: { eventId?: string; onClose: () => void
 }
 
 const kinds: [EntryKind, string][] = [["zahlung", "Zahlung"], ["beitrag", "Beitrag"], ["strafe", "Sonderstrafe"], ["einnahme", "Einnahme"], ["ausgabe", "Ausgabe"]];
+/** Wer welche Art buchen und löschen darf. Der Server prüft dasselbe. */
+const mayBook = (k: EntryKind, me: { fines: boolean; cash: boolean; writer: boolean }) =>
+  k === "strafe" ? me.fines : k === "zahlung" ? me.cash : me.writer || (me.cash && k !== "beitrag");
 const help: Record<EntryKind, string> = {
   zahlung: "Geld von einem Mitglied, das bei PayPal angekommen ist, aber nicht gemeldet wurde. Der offene Betrag sinkt.",
   beitrag: "Fälliger Beitrag. Er steht als offen, bis er bezahlt ist.",
@@ -101,7 +104,7 @@ const help: Record<EntryKind, string> = {
 
 function BookingSheet({ memberId, kind: wish = "zahlung", onClose }: { memberId?: string; kind?: EntryKind; onClose: () => void }) {
   const { s, writer, fines, cash, save } = useClub();
-  const mine = kinds.filter(([k]) => (k === "strafe" ? fines : k === "zahlung" ? cash : writer)), first = mine.some(([k]) => k === wish) ? wish : mine[0]![0];
+  const mine = kinds.filter(([k]) => mayBook(k, { fines, cash, writer })), first = mine.some(([k]) => k === wish) ? wish : mine[0]![0];
   const owed = useMemo(() => balances(s.entries), [s.entries]);
   const open = (id?: string) => Math.max(0, owed.get(id ?? "") ?? 0);
   const preset = (k: EntryKind, id?: string) => (k === "beitrag" && s.club.dues_cents ? plain(s.club.dues_cents) : k === "zahlung" && open(id) ? plain(open(id)) : "");
@@ -182,7 +185,7 @@ export function EntryList({ entries, hideName, readOnly }: { entries: Entry[]; h
           <li key={e.id}>
             <span><b>{who ?? what}</b><small>{who ? `${what}, ` : ""}{dayShort(e.date)}</small></span>
             <span className={`num ${plus ? "plus" : ""}`}>{plus ? "+ " : e.kind === "ausgabe" ? "− " : ""}{euro(e.cents)}</span>
-            {(e.kind === "strafe" ? fines : e.kind === "zahlung" ? cash : writer) && !readOnly && <button type="button" className="quiet" aria-label={`${what} ${who ?? ""} löschen`} onClick={() => save("PUT", `entries/${e.id}`, { voided: true }, `${what} gelöscht`, ["PUT", `entries/${e.id}`, { voided: false }])}>Löschen</button>}
+            {mayBook(e.kind, { fines, cash, writer }) && !readOnly && <button type="button" className="quiet" aria-label={`${what} ${who ?? ""} löschen`} onClick={() => save("PUT", `entries/${e.id}`, { voided: true }, `${what} gelöscht`, ["PUT", `entries/${e.id}`, { voided: false }])}>Löschen</button>}
           </li>
         );
       })}

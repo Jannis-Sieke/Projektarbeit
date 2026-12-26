@@ -58,7 +58,7 @@ function StatusEditor({ status, onDone }: { status?: Status; onDone: () => void 
         <button type="button" key={c} aria-pressed={c === color} aria-label={`Farbe ${c + 1}`} onClick={() => setColor(c)}><Badge status={{ id: "", name: name || "Aa", color: c, fines: 0, cash: 0, meals: 0 }} /></button>
       ))}</div>
       <label className="switch"><input id="st-fines" type="checkbox" checked={!!fines} onChange={(e) => setFines(Number(e.target.checked))} /><span><b>Darf Strafen eintragen</b>Und auch wieder löschen. Ohne einen solchen Status kannst nur du das.</span></label>
-      <label className="switch"><input id="st-cash" type="checkbox" checked={!!cash} onChange={(e) => setCash(Number(e.target.checked))} /><span><b>Prüft Zahlungen</b>Bestätigt gemeldete Zahlungen und trägt selbst welche ein.</span></label>
+      <label className="switch"><input id="st-cash" type="checkbox" checked={!!cash} onChange={(e) => setCash(Number(e.target.checked))} /><span><b>Führt die Kasse</b>Bestätigt gemeldete Zahlungen und bucht Zahlungen, Einnahmen und Ausgaben.</span></label>
       <label className="switch"><input id="st-meals" type="checkbox" checked={!!meals} onChange={(e) => setMeals(Number(e.target.checked))} /><span><b>Kopiert die Essensliste</b>Sehen können sie alle.</span></label>
     </Form>
   );
@@ -100,7 +100,7 @@ export function DevSheet({ onClose }: { onClose: () => void }) {
     <Dialog title="Entwicklerbereich" onClose={onClose}>
       <Choice label="Abschnitt" value={part} options={[["spieler", "Spieler"], ["status", "Status"], ["system", "System"]]} onChange={setPart} />
       {part === "spieler" && <>
-        <p className="hint">Tippe auf den Status, um ihn zu ändern. Jeder kann mehrere haben. Der Schriftführer trägt Strafen ein, der Kassenwart prüft Zahlungen. Die Funktion wechselt mit dem Status. Die Rechte daneben regeln den Rest, etwa Termine und Ausgaben.</p>
+        <p className="hint">Tippe auf den Status, um ihn zu ändern. Jeder kann mehrere haben. Der Schriftführer trägt Strafen ein, der Kassenwart führt die Kasse. Die Funktion wechselt mit dem Status. Die Rechte daneben regeln den Rest, etwa Termine und Beiträge.</p>
         {!!free.length && <p className="warn">Noch nicht vergeben: {free.map((x) => x.name).join(", ")}. Bis dahin übernimmst du das.</p>}
         <ul className="players">{s.members.filter((m) => m.active).map((m) => (
           <li key={m.id}>
@@ -119,7 +119,7 @@ export function DevSheet({ onClose }: { onClose: () => void }) {
         ))}</ul>
       </>}
       {part === "status" && (edit !== null ? <StatusEditor key={edit} status={s.statuses.find((x) => x.id === edit)} onDone={() => setEdit(null)} /> : <>
-        <ul className="rows">{s.statuses.map((x) => <li key={x.id}><div><Badge status={x} /><span>{s.members.filter((m) => m.status_ids.includes(x.id) && m.active).length} Spieler{!!x.fines && ", trägt Strafen ein"}{!!x.cash && ", prüft Zahlungen"}{!!x.meals && ", kopiert die Essensliste"}</span></div>
+        <ul className="rows">{s.statuses.map((x) => <li key={x.id}><div><Badge status={x} /><span>{s.members.filter((m) => m.status_ids.includes(x.id) && m.active).length} Spieler{!!x.fines && ", trägt Strafen ein"}{!!x.cash && ", führt die Kasse"}{!!x.meals && ", kopiert die Essensliste"}</span></div>
           <button type="button" className="quiet" aria-label={`${x.name} bearbeiten`} onClick={() => setEdit(x.id)}>Bearbeiten</button></li>)}</ul>
         <button type="button" className="wide" onClick={() => setEdit("")}>Neuer Status</button>
       </>)}

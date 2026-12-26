@@ -297,9 +297,13 @@ test("Zahlung: Mitglied meldet, Kassenwart bestätigt genau einmal oder lehnt ab
   await call(bernd, "DELETE", "payments/m5", {});
   expect((await call(writer, "PUT", "payments/m5", { ok: true, reason: "" })).status).toBe(409);
   expect(await paid()).toHaveLength(1);
-  // Zahlungen ja, Strafen und Ausgaben nein. Fremde Meldungen sieht sonst niemand.
+  // Zahlungen, Einnahmen und Ausgaben ja, Strafen und Beiträge nein. Fremde Meldungen sieht sonst niemand.
   const post = async (e: unknown) => (await call(writer, "POST", "entries", { entries: [e] })).status;
-  expect([await post(fine("k1", { kind: "zahlung" })), await post(fine("k2")), await post(fine("k3", { kind: "ausgabe", member_id: null }))]).toEqual([200, 403, 403]);
+  expect([await post(fine("k1", { kind: "zahlung" })), await post(fine("k2")), await post(fine("k3", { kind: "ausgabe", member_id: null })), await post(fine("k4", { kind: "einnahme", member_id: null })), await post(fine("k5", { kind: "beitrag" }))]).toEqual([200, 403, 200, 200, 403]);
+  expect((await call(bernd, "PUT", "entries/k3", { voided: true })).status).toBe(403);
+  expect((await call(writer, "PUT", "entries/k3", { voided: true })).status).toBe(200);
+  expect((await state(admin)).entries.some((e) => e.id === "k3")).toBe(false);
+  expect((await call(bernd, "POST", "entries", { entries: [fine("k6", { kind: "ausgabe", member_id: null })] })).status).toBe(403);
   await call(admin, "PUT", "roles/kasse", { role: "mitglied", status_ids: [] });
   expect((await state(writer)).payments).toEqual([]);
 });

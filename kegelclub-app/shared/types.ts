@@ -6,7 +6,7 @@ export type RsvpStatus = "ja" | "nein";
 export type Scope = "einer" | "andere" | "alle";
 
 export interface Club { name: string; dues_cents: number; owner_id: string; info: string; /** Name aus dem PayPal.Me-Link, sonst leer. */ paypal: string; /** Ob gerade ein gemeinsamer Club-Link gilt. */ join: number }
-export interface Status { id: string; name: string; color: number; /** Darf Strafen eintragen und löschen. */ fines: number; /** Prüft und bucht Zahlungen. */ cash: number; /** Kopiert die Essensliste. */ meals: number }
+export interface Status { id: string; name: string; color: number; /** Darf Strafen eintragen und löschen. */ fines: number; /** Prüft und bucht Zahlungen, bucht Einnahmen und Ausgaben. */ cash: number; /** Kopiert die Essensliste. */ meals: number }
 /** Von einem Mitglied gemeldete Zahlung. Erst die Bestätigung bucht sie. */
 export interface Payment { id: string; member_id: string; cents: number; date: string; note: string; state: "offen" | "bestaetigt" | "abgelehnt"; reason: string; checked_by: string | null }
 export interface Member {
