@@ -87,15 +87,10 @@ export function DevSheet({ onClose }: { onClose: () => void }) {
   const { s, me, save, reload } = useClub();
   const [edit, setEdit] = useState<string | null>(null);
   const [who, setWho] = useState<string | null>(null);
+  const [ask, setAsk] = useState(false);
   const [part, setPart] = useState<"spieler" | "status" | "system">("spieler");
   const power = (x: Status) => !!(x.fines || x.cash);
   const free = s.statuses.filter((x) => power(x) && !s.members.some((m) => m.active && m.status_ids.includes(x.id)));
-  if (s.dev !== "offen") return (
-    <Dialog title="Entwicklerbereich" onClose={onClose}>
-      <p className="hint">{s.dev === "neu" ? "Leg jetzt dein Passwort fest. Nur du kennst es, und niemand kann es auslesen." : "Dieser Bereich ist nur für dich. Nach 30 Minuten sperrt er sich wieder."}</p>
-      {s.dev === "neu" ? <NewPassword label="Passwort festlegen" onDone={reload} /> : <Unlock onDone={reload} />}
-    </Dialog>
-  );
   return (
     <Dialog title="Entwicklerbereich" onClose={onClose}>
       <Choice label="Abschnitt" value={part} options={[["spieler", "Spieler"], ["status", "Status"], ["system", "System"]]} onChange={setPart} />
@@ -124,10 +119,17 @@ export function DevSheet({ onClose }: { onClose: () => void }) {
         <button type="button" className="wide" onClick={() => setEdit("")}>Neuer Status</button>
       </>)}
       {part === "system" && <>
-        <h3>PayPal</h3><PayPal key={s.club.paypal} />
+        <h3>PayPal</h3>
+        {s.dev === "offen" ? <PayPal key={s.club.paypal} /> : <>
+          <p>{s.club.paypal ? <>Alle zahlen an <b>@{s.club.paypal}</b>.</> : "Es ist noch kein Empfänger hinterlegt."}</p>
+          {ask ? <>
+            <p className="hint">{s.dev === "neu" ? "Leg zuerst ein Passwort fest. Es schützt nur den PayPal-Empfänger, damit niemand die Zahlungen umleiten kann." : "Das Passwort gilt danach 30 Minuten."}</p>
+            {s.dev === "neu" ? <NewPassword label="Passwort festlegen" onDone={reload} /> : <Unlock onDone={reload} />}
+          </> : <button type="button" className="wide" onClick={() => setAsk(true)}>{s.club.paypal ? "Empfänger ändern" : "Empfänger eintragen"}</button>}</>}
         <h3>Clubdaten importieren</h3><Import />
-        <h3>Passwort ändern</h3><NewPassword label="Passwort ändern" onDone={reload} />
-        <button type="button" className="wide" onClick={async () => { await save("POST", "devclose", {}, "Entwicklerbereich gesperrt"); }}>Jetzt sperren</button>
+        {s.dev === "offen" && <>
+          <h3>Passwort ändern</h3><NewPassword label="Passwort ändern" onDone={reload} />
+          <button type="button" className="wide" onClick={async () => { if (await save("POST", "devclose", {}, "PayPal ist gesperrt")) setAsk(false); }}>PayPal jetzt sperren</button></>}
       </>}
     </Dialog>
   );
@@ -139,7 +141,7 @@ function PayPal() {
   const name = link.trim() ? paypalName(link) : "";
   return (
     <Form label="PayPal speichern" disabled={name === null || name === s.club.paypal} onSubmit={() => save("PUT", "paypal", { paypal: name ?? "" }, name ? "PayPal gespeichert" : "PayPal entfernt")}>
-      <Field label="PayPal.Me-Link der Clubkasse" hint={name === null ? "Bitte so eingeben: paypal.me/EuerName" : "Dorthin zahlen alle. Nur du kannst ihn ändern. Ohne Link kann niemand bezahlen."}>
+      <Field label="PayPal.Me-Link der Clubkasse" hint={name === null ? "Bitte so eingeben: paypal.me/EuerName" : "Dorthin zahlen alle. Nur du kannst ihn ändern, mit Passwort. Ohne Link kann niemand bezahlen."}>
         <input id="dev-paypal" autoCapitalize="none" autoCorrect="off" spellCheck={false} maxLength={200} value={link} onChange={(e) => setLink(e.target.value)} placeholder="paypal.me/EuerName" /></Field>
     </Form>
   );

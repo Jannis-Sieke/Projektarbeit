@@ -40,8 +40,7 @@ test("Einrichtung nur mit Schlüssel und nur einmal", async () => {
 test("Einladungscode meldet an, neuer Code sperrt alte Geräte", async () => {
   await call(admin, "PUT", "members/bernd", member("Bernd"));
   await call(admin, "PUT", "members/kasse", member("Kasse"));
-  expect((await call(admin, "PUT", "roles/kasse", { role: "pflege", status_ids: [] })).status).toBe(403);
-  await env.DB.exec("UPDATE members SET role = 'pflege' WHERE id = 'kasse'");
+  expect((await call(admin, "PUT", "roles/kasse", { role: "pflege", status_ids: [] })).status).toBe(200);
   const { code } = (await call(admin, "POST", "members/bernd/code", {})).data;
   const first = (await call("", "POST", "login", { code: code.toLowerCase().replaceAll("-", " ") })).cookie;
   expect((await call(first, "GET", "state")).status).toBe(200);
@@ -91,13 +90,13 @@ test("Zusagen: nur für sich selbst und nicht nachträglich", async () => {
   expect((await call(writer, "PUT", "rsvps/alt", { member_id: "bernd", status: "ja" })).status).toBe(200);
 });
 
-test("Entwicklerbereich: nur Besitzer, nur mit Passwort, Sperre nach fünf Fehlversuchen", async () => {
+test("Entwicklerbereich: nur Besitzer, Passwort nur für PayPal, Sperre nach fünf Fehlversuchen", async () => {
   const key = "a".repeat(64), wrong = "b".repeat(64);
   const boss = { role: "admin", status_ids: ["kasse", "vorstand"] };
   expect((await state(admin)).dev).toBe("neu");
   expect((await state(writer)).dev).toBeNull();
   expect((await call(writer, "POST", "devset", { key })).status).toBe(403);
-  expect((await call(admin, "POST", "devset", { key })).status).toBe(200);
+  // Ohne Passwort geht alles bis auf den PayPal-Empfänger.
   expect((await call(admin, "PUT", "statuses/vorstand", { name: "Vorstand", color: 1, fines: 0, cash: 0, meals: 0 })).status).toBe(200);
   expect((await call(admin, "PUT", "roles/kasse", boss)).status).toBe(400); // Status "kasse" fehlt noch, nichts wird gespeichert
   expect((await state(bernd)).members.find((m) => m.id === "kasse")).toMatchObject({ role: "pflege", status_ids: [] });
@@ -115,8 +114,15 @@ test("Entwicklerbereich: nur Besitzer, nur mit Passwort, Sperre nach fünf Fehlv
   expect((await call(writer, "PUT", "members/neu", { ...member("Neu"), role: "admin", status_ids: ["vorstand"] })).status).toBe(200);
   expect((await state(admin)).members.find((m) => m.id === "neu")).toMatchObject({ role: "mitglied", status_ids: [] });
 
+  const paypal = async () => (await call(admin, "PUT", "paypal", { paypal: "" })).status;
+  expect(await paypal()).toBe(403);
+  expect((await call(admin, "POST", "devset", { key })).status).toBe(200);
+  expect(await paypal()).toBe(200);
   await call(admin, "POST", "devclose", {});
-  expect((await call(admin, "PUT", "roles/bernd", boss)).status).toBe(403);
+  expect(await paypal()).toBe(403);
+  expect((await call(writer, "PUT", "roles/bernd", boss)).status).toBe(403);
+  expect((await call(writer, "DELETE", "statuses/vorstand", {})).status).toBe(403);
+  expect((await call(writer, "POST", "import", { entries: [fine("fremd")] })).status).toBe(403);
   expect((await call(admin, "POST", "devset", { key: wrong })).status).toBe(403);
   expect((await call(admin, "POST", "devopen", { key })).status).toBe(200);
   await call(admin, "POST", "devclose", {});
@@ -224,7 +230,7 @@ test("Strafen trägt nur ein, wer den passenden Status hat, und den vergibt nur 
   expect([await post(frida, fine("s1")), await post(admin, fine("s5"))]).toEqual([403, 200]);
   expect((await call(writer, "PUT", "entries/s5", { voided: true })).status).toBe(403);
 
-  // Den Status bekommt man nur vom Besitzer, und nur bei offenem Entwicklerbereich.
+  // Den Status bekommt man nur vom Besitzer, auch ohne Passwort.
   const give = { role: "mitglied", status_ids: ["schrift"] };
   for (const c of [frida, writer]) {
     expect((await call(c, "PUT", "statuses/schrift", { name: "Schriftführer", color: 6, fines: 1, cash: 0, meals: 0 })).status).toBe(403);
@@ -232,8 +238,6 @@ test("Strafen trägt nur ein, wer den passenden Status hat, und den vergibt nur 
   }
   expect((await call(admin, "PUT", "statuses/schrift", { name: "Schriftführer", color: 6, fines: 1, cash: 0, meals: 0 })).status).toBe(200);
   await call(admin, "POST", "devclose", {});
-  expect((await call(admin, "PUT", "roles/frida", give)).status).toBe(403);
-  await call(admin, "POST", "devopen", { key: "a".repeat(64) });
   expect((await call(admin, "PUT", "roles/frida", give)).status).toBe(200);
 
   expect([await post(frida, fine("s6")), await post(frida, pay("s7")), await post(frida, fine("s8"), pay("s9"))]).toEqual([200, 403, 403]);
@@ -254,10 +258,12 @@ test("Strafen trägt nur ein, wer den passenden Status hat, und den vergibt nur 
   expect(await post(frida, fine("s1"))).toBe(403);
 });
 
-test("Den PayPal-Empfänger ändert nur der Besitzer bei offenem Entwicklerbereich", async () => {
+test("Den PayPal-Empfänger ändert nur der Besitzer mit Passwort", async () => {
   const put = async (c: string, paypal: string) => (await call(c, "PUT", "paypal", { paypal })).status;
   expect((await state(bernd)).club.paypal).toBe("Importiert");
   await env.DB.exec("UPDATE members SET role = 'admin' WHERE id = 'kasse'");
+  expect(await put(admin, "Fremd")).toBe(403);
+  await call(admin, "POST", "devopen", { key: "a".repeat(64) });
   expect([await put(bernd, "Fremd"), await put(writer, "Fremd"), await put(admin, "https://boese.example/x"), await put(admin, "https://paypal.me/KegelClub1")]).toEqual([403, 403, 400, 200]);
   await call(admin, "POST", "import", { entries: [fine("pp1")], paypal: "Fremd" });
   await call(admin, "POST", "devclose", {});

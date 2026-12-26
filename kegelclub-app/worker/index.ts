@@ -166,7 +166,8 @@ async function handle(req: Request, env: Env): Promise<Response> {
   /** Jede Buchungsart hat ihre Zuständigen. */
   const booking = (kind?: string) => (kind === "strafe" ? fining() : kind === "zahlung" ? cashing() : mayCash && (kind === "einnahme" || kind === "ausgabe") ? undefined : writer());
   const owner = () => { if (!isOwner) throw new Fail(403, "Dieser Bereich gehört dem Entwickler."); };
-  const dev = () => { owner(); if (me.dev_until < Date.now()) throw new Fail(403, "Der Entwicklerbereich ist gesperrt. Gib dein Passwort noch einmal ein."); };
+  /** Das Passwort schützt nur den PayPal-Empfänger, auch wenn jemand das entsperrte Handy des Besitzers hat. */
+  const dev = () => { owner(); if (me.dev_until < Date.now()) throw new Fail(403, "Gib zuerst dein Passwort ein."); };
   /** Den Besitzer, andere Admins, Schriftführer und Kassenwart darf nur der Besitzer ändern, sonst könnte man sich mit deren Code anmelden. */
   const guard = async (memberId: string) => {
     if (isOwner || memberId === me.id) return;
@@ -363,7 +364,7 @@ async function handle(req: Request, env: Env): Promise<Response> {
       return json({ ok: true });
 
     // --- Entwicklerbereich ---
-    // Wer den Empfänger ändert, lenkt das Geld um. Deshalb darf das nur der Besitzer.
+    // Wer den Empfänger ändert, lenkt das Geld um. Deshalb darf das nur der Besitzer mit Passwort.
     case "PUT paypal": {
       dev();
       const text = str(b, "paypal", 200, true), name = text ? paypalName(text) : "";
@@ -416,7 +417,7 @@ async function handle(req: Request, env: Env): Promise<Response> {
       return json({ ok: true });
 
     case "PUT roles": {
-      dev();
+      owner();
       const memberId = id(rawId), role = oneOf(b, "role", ROLES);
       if (memberId === me.id && role !== "admin") throw new Fail(400, "Deine eigenen Rechte bleiben immer vollständig.");
       const statusIds = idList(b.status_ids);
@@ -431,12 +432,12 @@ async function handle(req: Request, env: Env): Promise<Response> {
       return json({ ok: true });
     }
     case "PUT statuses":
-      dev();
+      owner();
       await db.prepare("INSERT INTO statuses (id, name, color, fines, cash, meals) VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT (id) DO UPDATE SET name = excluded.name, color = excluded.color, fines = excluded.fines, cash = excluded.cash, meals = excluded.meals")
         .bind(id(rawId), str(b, "name", 30), int(b, "color", 0, 7), int(b, "fines", 0, 1), int(b, "cash", 0, 1), int(b, "meals", 0, 1)).run();
       return json({ ok: true });
     case "DELETE statuses":
-      dev();
+      owner();
       await db.batch([
         db.prepare("DELETE FROM member_statuses WHERE status_id = ?").bind(id(rawId)),
         db.prepare("DELETE FROM statuses WHERE id = ?").bind(id(rawId)),
@@ -445,7 +446,7 @@ async function handle(req: Request, env: Env): Promise<Response> {
 
     case "POST import": {
       // Clubdaten aus einer Datei. Vorhandenes bleibt unverändert, ein zweiter Import schadet nicht.
-      dev();
+      owner();
       const paypal = b.paypal === undefined ? "" : paypalName(str(b, "paypal", 200));
       if (paypal === null) throw new Fail(400, "Das ist kein PayPal.Me-Link.");
       const list = (key: string) => {

@@ -30,7 +30,7 @@ Du brauchst ein Cloudflare-Konto. Für einen Club sollte der kostenlose Tarif re
 3. `npm run deploy` (scheitert der Datei-Upload mit 401, stattdessen `npm run deploy:embed`)
 4. `npx wrangler secret put SETUP_KEY` und einen langen, zufälligen Schlüssel eingeben
 5. Die angezeigte Adresse öffnen, Club mit dem Schlüssel anlegen, dich als Besitzer anmelden
-6. Unter „Club“ den Entwicklerbereich öffnen, Passwort festlegen und unter „System“ die Clubdaten importieren
+6. Unter „Club“ den Entwicklerbereich öffnen und unter „System“ die Clubdaten importieren
 7. `npx wrangler secret delete SETUP_KEY`, denn der Schlüssel wird danach nicht mehr gebraucht
 8. Unter „Club“ und „Mitglieder einladen“ den Club-Link erstellen und in die Gruppe schicken
 
@@ -57,7 +57,7 @@ Bezahlt wird nur per PayPal, über den PayPal.Me-Link des Clubs. Danach melden M
 Die Essensliste für den nächsten Kegelabend sehen alle, kopieren kann sie der Vorstand.
 Welcher Status welche Funktion hat, steht beim jeweiligen Status. Vergeben lässt er sich an alle, die sich schon angemeldet haben.
 Der Import legt beide Status an, vergibt sie aber nicht.
-Beides ändert nur der Besitzer im Entwicklerbereich, der zusätzlich ein Passwort verlangt.
+Beides ändert nur der Besitzer im Entwicklerbereich. Um den PayPal-Empfänger zu ändern, braucht er zusätzlich ein Passwort.
 Der Server speichert davon nur einen Hash und sperrt nach fünf Fehlversuchen für 15 Minuten.
 
 Passwort vergessen: `npx wrangler d1 execute kegelclub --remote --command "UPDATE club SET dev_hash = NULL, dev_lock = 0"`.

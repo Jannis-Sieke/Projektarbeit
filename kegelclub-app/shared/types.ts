@@ -35,7 +35,7 @@ export interface Entry {
   created_by: string; cause_id: string | null; group_id: string | null;
 }
 export interface State {
-  /** Zustand des Entwicklerbereichs, nur für den Besitzer gesetzt. */
+  /** Nur für den Besitzer gesetzt: ob das Passwort für den PayPal-Empfänger festgelegt und eingegeben ist. */
   dev: "neu" | "zu" | "offen" | null;
   statuses: Status[];
   me: string; club: Club; members: Member[]; penalties: Penalty[];
